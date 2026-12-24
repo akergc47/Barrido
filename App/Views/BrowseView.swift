@@ -5,6 +5,10 @@ struct BrowseView: View {
     @State private var selected: Set<String> = []
     @State private var picking = false
     @State private var viewing: MediaItem?
+    // Estado mientras se arrastra el dedo.
+    @State private var dragStart = 0
+    @State private var dragAdds = true
+    @State private var before: Set<String> = []
 
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: 3)
 
@@ -28,7 +32,7 @@ struct BrowseView: View {
             if library.filter == .hidden && library.hiddenUnlocked {
                 HiddenKindBar()
             }
-            Text("Primero lo más pesado. Mantén presionado para ver completo.")
+            Text("Desliza el dedo de lado para seleccionar varias. Mantén presionado para ver una.")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
             if library.filter == .hidden && !library.hiddenUnlocked {
@@ -48,6 +52,17 @@ struct BrowseView: View {
                             .accessibilityAddTraits(selected.contains(item.id) ? [.isButton, .isSelected] : .isButton)
                     }
                 }
+                .background(
+                    DragSelect(count: list.count, columns: 3, spacing: 6,
+                               began: { index in
+                                   guard list.indices.contains(index) else { return }
+                                   before = selected
+                                   dragStart = index
+                                   dragAdds = !selected.contains(list[index].id)
+                                   select(list, to: index)
+                               },
+                               moved: { index in select(list, to: index) })
+                )
             }
             }
             if !chosen.isEmpty {
@@ -67,6 +82,13 @@ struct BrowseView: View {
         .onChange(of: library.protectFavorites) { _, _ in selected = [] }
         .sheet(isPresented: $picking) { FilterSheet() }
         .fullScreenCover(item: $viewing) { FullScreenView(item: $0) }
+    }
+
+    /// Todo lo que hay entre donde empezó el dedo y donde va; al regresar, se deshace.
+    private func select(_ list: [MediaItem], to index: Int) {
+        guard list.indices.contains(index), list.indices.contains(dragStart) else { return }
+        let range = list[min(dragStart, index)...max(dragStart, index)].map(\.id)
+        selected = dragAdds ? before.union(range) : before.subtracting(range)
     }
 }
 

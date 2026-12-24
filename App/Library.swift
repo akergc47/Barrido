@@ -1,6 +1,7 @@
 import SwiftUI
 import Photos
 import LocalAuthentication
+import ImageIO
 
 @MainActor
 final class Library: ObservableObject {
@@ -16,6 +17,8 @@ final class Library: ObservableObject {
     @Published var filter: MediaFilter = .all
     @Published var celebration: Celebration?
     @Published var hiddenUnlocked = false
+    @Published var hiddenKind: MediaFilter = .all
+    private var classifying = false
 
     @AppStorage("accent") var accentIndex = 0
     @AppStorage("appearance") var appearanceRaw = Appearance.system.rawValue
@@ -60,6 +63,61 @@ final class Library: ObservableObject {
         }.value
         items = result
         loading = false
+        Task { await classify() }
+    }
+
+    /// Separa las fotos tomadas de las imágenes guardadas, poco a poco y sin frenar la app.
+    private func classify() async {
+        guard !classifying else { return }
+        classifying = true
+        defer { classifying = false }
+        let waiting = items.filter { !$0.isVideo && !$0.isScreenshot && $0.camera == nil }.map(\.asset)
+        for start in stride(from: 0, to: waiting.count, by: 150) {
+            let batch = Array(waiting[start..<min(start + 150, waiting.count)])
+            let found = await Task.detached(priority: .utility) {
+                Library.readCameras(batch)
+            }.value
+            var copy = items
+            for index in copy.indices {
+                if let camera = found[copy[index].id] { copy[index].camera = camera }
+            }
+            items = copy
+        }
+    }
+
+    nonisolated static var cameraURL: URL {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("camera.json")
+    }
+
+    nonisolated static func cameraCache() -> [String: Bool] {
+        (try? JSONDecoder().decode([String: Bool].self, from: Data(contentsOf: cameraURL))) ?? [:]
+    }
+
+    /// Una foto de cámara guarda la marca o el modelo del equipo; una imagen descargada no.
+    nonisolated static func readCameras(_ assets: [PHAsset]) -> [String: Bool] {
+        let options = PHImageRequestOptions()
+        options.isSynchronous = true
+        options.isNetworkAccessAllowed = false
+        options.version = .original
+        var found: [String: Bool] = [:]
+        for asset in assets {
+            autoreleasepool {
+                PHImageManager.default().requestImageDataAndOrientation(for: asset, options: options) { data, _, _, _ in
+                    guard let data,
+                          let source = CGImageSourceCreateWithData(data as CFData, nil),
+                          let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+                    else { return }
+                    let tiff = properties[kCGImagePropertyTIFFDictionary] as? [CFString: Any]
+                    found[asset.localIdentifier] =
+                        tiff?[kCGImagePropertyTIFFMake] != nil || tiff?[kCGImagePropertyTIFFModel] != nil
+                }
+            }
+        }
+        var cache = cameraCache()
+        cache.merge(found) { _, new in new }
+        try? JSONEncoder().encode(cache).write(to: cameraURL)
+        return found
     }
 
     /// Recorre la fototeca. El tamaño de cada elemento se guarda para no volver a calcularlo.
@@ -73,6 +131,7 @@ final class Library: ObservableObject {
         options.includeHiddenAssets = true
         let fetch = PHAsset.fetchAssets(with: options)
         var list: [MediaItem] = []
+        let cameras = cameraCache()
         list.reserveCapacity(fetch.count)
 
         for index in 0..<fetch.count {
@@ -91,7 +150,8 @@ final class Library: ObservableObject {
                 info = AssetInfo(bytes: bytes, edited: edited, modified: modified)
                 cache[asset.localIdentifier] = info
             }
-            list.append(MediaItem(asset: asset, bytes: info.bytes, edited: info.edited))
+            list.append(MediaItem(asset: asset, bytes: info.bytes, edited: info.edited,
+                                  camera: cameras[asset.localIdentifier]))
             if index % 100 == 0 { progress(Double(index) / Double(max(1, fetch.count))) }
         }
         try? JSONEncoder().encode(cache).write(to: url)
@@ -118,12 +178,23 @@ final class Library: ObservableObject {
 
     // MARK: - Consultas
 
-    func matching(_ filter: MediaFilter) -> [MediaItem] {
-        items.filter { filter.matches($0, protectFavorites: protectFavorites) }
+    /// `within` solo se usa dentro de Ocultos.
+    func matching(_ filter: MediaFilter, within kind: MediaFilter = .all) -> [MediaItem] {
+        items.filter { item in
+            guard filter.matches(item, protectFavorites: protectFavorites) else { return false }
+            return filter != .hidden || kind.matchesKind(item, protectFavorites: protectFavorites)
+        }
     }
 
-    func pending(_ filter: MediaFilter) -> [MediaItem] {
-        matching(filter).filter { decisions[$0.id] == nil }
+    func pending(_ filter: MediaFilter, within kind: MediaFilter = .all) -> [MediaItem] {
+        matching(filter, within: kind).filter { decisions[$0.id] == nil }
+    }
+
+    // Lo que se está barriendo ahora, con el filtro de Ocultos aplicado.
+    var currentMatching: [MediaItem] { matching(filter, within: hiddenKind) }
+    var currentPending: [MediaItem] { pending(filter, within: hiddenKind) }
+    var currentLabel: String {
+        filter == .hidden && hiddenKind != .all ? "\(filter.label) · \(hiddenKind.label)" : filter.label
     }
 
     var trash: [MediaItem] { items.filter { decisions[$0.id] == .drop } }

@@ -5,7 +5,7 @@ struct SwipeView: View {
     @State private var picking = false
 
     var body: some View {
-        let deck = library.pending(library.filter)
+        let deck = library.currentPending
         VStack(spacing: 12) {
             HStack {
                 Text("Deslizar").font(.title2.weight(.heavy))
@@ -14,6 +14,9 @@ struct SwipeView: View {
                 counter("\(library.keptCount) guardados", .keep)
             }
             FilterBar(picking: $picking)
+            if library.filter == .hidden && library.hiddenUnlocked {
+                HiddenKindBar()
+            }
             if library.filter == .hidden && !library.hiddenUnlocked {
                 LockedHiddenView()
             } else if library.filter == .hidden && !library.loading && library.matching(.hidden).isEmpty {
@@ -51,11 +54,11 @@ struct SwipeView: View {
                 .font(.system(size: 90))
                 .foregroundStyle(Color.keep)
             Text("Ya revisaste todo").font(.title.weight(.heavy))
-            Text("No queda nada por decidir en «\(library.filter.label)».")
+            Text("No queda nada por decidir en «\(library.currentLabel)».")
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
-            Button("Volver a revisar «\(library.filter.label)»") {
-                library.clear(library.matching(library.filter))
+            Button("Volver a revisar «\(library.currentLabel)»") {
+                library.clear(library.currentMatching)
             }
             .buttonStyle(PillButtonStyle(fill: library.accent.color))
             Button("Reiniciar todo el historial") { library.resetHistory() }
@@ -194,7 +197,7 @@ struct FilterBar: View {
     @Binding var picking: Bool
 
     var body: some View {
-        let list = library.pending(library.filter)
+        let list = library.currentPending
         Button { picking = true } label: {
             HStack(spacing: 12) {
                 FilterIcon(filter: library.filter)

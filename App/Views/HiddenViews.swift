@@ -52,3 +52,78 @@ struct NoHiddenView: View {
         }
     }
 }
+
+/// Segundo filtro: qué parte de lo oculto quieres barrer.
+struct HiddenKindBar: View {
+    @EnvironmentObject private var library: Library
+    @State private var picking = false
+
+    var body: some View {
+        Button { picking = true } label: {
+            HStack(spacing: 10) {
+                Image(systemName: library.hiddenKind.symbol)
+                    .frame(width: 24)
+                    .foregroundStyle(library.accent.color)
+                Text("Dentro de ocultos: \(library.hiddenKind.label)")
+                    .font(.subheadline.weight(.bold))
+                    .lineLimit(1)
+                Spacer()
+                if library.protectFavorites && library.hiddenKind == .all {
+                    Image(systemName: "heart.fill")
+                        .foregroundStyle(library.accent.color)
+                        .accessibilityLabel("Favoritos salvados")
+                }
+                Image(systemName: "line.3.horizontal.decrease")
+                    .font(.body.weight(.bold))
+                    .foregroundStyle(library.accent.color)
+            }
+            .padding(.horizontal, 14)
+            .frame(height: 46)
+            .background(Color.card, in: RoundedRectangle(cornerRadius: 16))
+        }
+        .buttonStyle(.plain)
+        .sheet(isPresented: $picking) { HiddenKindSheet() }
+    }
+}
+
+struct HiddenKindSheet: View {
+    @EnvironmentObject private var library: Library
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Toggle("Salvar favoritos", isOn: $library.protectFavorites)
+                } footer: {
+                    Text("No aparecen en «Todo», así no se borran por accidente.")
+                }
+                ForEach(MediaFilter.allCases.filter { $0 != .hidden }) { kind in
+                    Button {
+                        library.hiddenKind = kind
+                        dismiss()
+                    } label: {
+                        let list = library.pending(.hidden, within: kind)
+                        HStack(spacing: 12) {
+                            FilterIcon(filter: kind)
+                            VStack(alignment: .leading) {
+                                Text(kind.label).font(.subheadline.weight(.bold))
+                                Text("\(list.count) por revisar · \(Fmt.size(library.bytes(list)))")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if kind == library.hiddenKind {
+                                Image(systemName: "checkmark").font(.body.weight(.heavy))
+                            }
+                        }
+                    }
+                    .foregroundStyle(.primary)
+                }
+            }
+            .navigationTitle("Filtrar ocultos")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+        .presentationDetents([.medium, .large])
+    }
+}

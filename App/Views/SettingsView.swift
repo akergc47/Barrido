@@ -32,7 +32,7 @@ struct SettingsView: View {
                 }
                 Section("Barrido") {
                     Toggle("Reproducir videos solos", isOn: $library.autoplay)
-                    Toggle("Proteger favoritos en «Todo»", isOn: $library.protectFavorites)
+                    Toggle("Salvar favoritos en «Todo»", isOn: $library.protectFavorites)
                 }
                 Section {
                     Button("Reiniciar historial", role: .destructive) { confirming = true }

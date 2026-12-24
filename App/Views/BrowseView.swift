@@ -9,7 +9,7 @@ struct BrowseView: View {
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: 3)
 
     var body: some View {
-        let list = library.matching(library.filter)
+        let list = library.currentMatching
             .filter { library.decisions[$0.id] != .drop && !library.isLocked($0) }
             .sorted { $0.bytes > $1.bytes }
         let chosen = list.filter { selected.contains($0.id) }
@@ -25,6 +25,9 @@ struct BrowseView: View {
                 .frame(minHeight: 44)
             }
             FilterBar(picking: $picking)
+            if library.filter == .hidden && library.hiddenUnlocked {
+                HiddenKindBar()
+            }
             Text("Primero lo más pesado. Mantén presionado para ver completo.")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
@@ -60,6 +63,8 @@ struct BrowseView: View {
         .padding(.vertical, 12)
         .background(Color.screen)
         .onChange(of: library.filter) { _, _ in selected = [] }
+        .onChange(of: library.hiddenKind) { _, _ in selected = [] }
+        .onChange(of: library.protectFavorites) { _, _ in selected = [] }
         .sheet(isPresented: $picking) { FilterSheet() }
         .fullScreenCover(item: $viewing) { FullScreenView(item: $0) }
     }

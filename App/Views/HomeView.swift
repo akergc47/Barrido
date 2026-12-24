@@ -42,7 +42,8 @@ struct HomeView: View {
                             withAnimation(.snappy) { current = filter }
                         }
                     } label: {
-                        DeckCard(filter: filter, list: library.pending(filter))
+                        DeckCard(filter: filter, list: library.pending(filter),
+                                 previews: filter != .hidden || library.hiddenUnlocked)
                     }
                     .buttonStyle(.plain)
                     .scrollTransition { content, phase in
@@ -102,6 +103,7 @@ struct HomeView: View {
 struct DeckCard: View {
     let filter: MediaFilter
     let list: [MediaItem]
+    var previews = true
 
     var body: some View {
         let (top, bottom) = filter.colors
@@ -134,7 +136,7 @@ struct DeckCard: View {
     @ViewBuilder
     private func photo(_ index: Int) -> some View {
         Group {
-            if index < list.count {
+            if previews && index < list.count {
                 AssetImage(asset: list[index].asset, side: 320)
             } else {
                 Color.white.opacity(0.18)

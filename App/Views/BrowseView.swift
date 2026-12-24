@@ -10,7 +10,7 @@ struct BrowseView: View {
 
     var body: some View {
         let list = library.matching(library.filter)
-            .filter { library.decisions[$0.id] != .drop }
+            .filter { library.decisions[$0.id] != .drop && !library.isLocked($0) }
             .sorted { $0.bytes > $1.bytes }
         let chosen = list.filter { selected.contains($0.id) }
 
@@ -28,6 +28,11 @@ struct BrowseView: View {
             Text("Primero lo más pesado. Mantén presionado para ver completo.")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
+            if library.filter == .hidden && !library.hiddenUnlocked {
+                LockedHiddenView()
+            } else if library.filter == .hidden && !library.loading && library.matching(.hidden).isEmpty {
+                NoHiddenView()
+            } else {
             ScrollView {
                 LazyVGrid(columns: columns, spacing: 6) {
                     ForEach(list) { item in
@@ -40,6 +45,7 @@ struct BrowseView: View {
                             .accessibilityAddTraits(selected.contains(item.id) ? [.isButton, .isSelected] : .isButton)
                     }
                 }
+            }
             }
             if !chosen.isEmpty {
                 Button("Mandar \(chosen.count) a «Por borrar» · \(Fmt.size(library.bytes(chosen)))") {
@@ -67,7 +73,16 @@ struct Thumb: View {
     var body: some View {
         Color.clear
             .aspectRatio(1, contentMode: .fit)
-            .overlay { AssetImage(asset: item.asset, side: 300) }
+            .overlay {
+                if library.isLocked(item) {
+                    ZStack {
+                        Color.card
+                        Image(systemName: "lock.fill").font(.title2).foregroundStyle(.secondary)
+                    }
+                } else {
+                    AssetImage(asset: item.asset, side: 300)
+                }
+            }
             .overlay(alignment: .bottomLeading) {
                 Text(item.isVideo ? "\(Fmt.size(item.bytes)) · \(Fmt.clock(item.asset.duration))" : Fmt.size(item.bytes))
                     .font(.caption2.weight(.bold))

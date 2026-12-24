@@ -29,7 +29,13 @@ struct ReviewView: View {
                         ForEach(trash) { item in
                             Thumb(item: item)
                                 .onTapGesture { library.clear([item]) }
-                                .onLongPressGesture(minimumDuration: 0.4) { viewing = item }
+                                .onLongPressGesture(minimumDuration: 0.4) {
+                                    if library.isLocked(item) {
+                                        Task { await library.unlockHidden() }
+                                    } else {
+                                        viewing = item
+                                    }
+                                }
                                 .accessibilityAddTraits(.isButton)
                                 .accessibilityHint("Rescatar")
                         }

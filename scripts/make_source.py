@@ -35,7 +35,8 @@ source = {
         }],
         "appPermissions": {
             "entitlements": [],
-            "privacy": {"NSPhotoLibraryUsageDescription": "Muestra tus fotos y videos para que elijas cuáles borrar."},
+            "privacy": {"NSPhotoLibraryUsageDescription": "Muestra tus fotos y videos para que elijas cuáles borrar.",
+                        "NSFaceIDUsageDescription": "Protege tus fotos y videos ocultos."},
         },
     }],
     "news": [],

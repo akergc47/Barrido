@@ -14,7 +14,11 @@ struct SwipeView: View {
                 counter("\(library.keptCount) guardados", .keep)
             }
             FilterBar(picking: $picking)
-            if let item = deck.first {
+            if library.filter == .hidden && !library.hiddenUnlocked {
+                LockedHiddenView()
+            } else if library.filter == .hidden && !library.loading && library.matching(.hidden).isEmpty {
+                NoHiddenView()
+            } else if let item = deck.first {
                 SwipeCard(item: item)
                     .id(item.id)
             } else if library.loading {

@@ -7,6 +7,7 @@ struct MediaItem: Identifiable, Hashable {
     var edited: Bool
 
     var id: String { asset.localIdentifier }
+    var isHidden: Bool { asset.isHidden }
     var isVideo: Bool { asset.mediaType == .video }
     var isScreenshot: Bool { asset.mediaSubtypes.contains(.photoScreenshot) }
     var isLive: Bool { asset.mediaSubtypes.contains(.photoLive) }
@@ -30,7 +31,7 @@ enum Decision: String, Codable {
 }
 
 enum MediaFilter: String, CaseIterable, Identifiable {
-    case all, heavy, videos, screenshots, photos, edited, favorites, live
+    case all, heavy, videos, screenshots, photos, edited, favorites, live, hidden
 
     var id: String { rawValue }
 
@@ -44,6 +45,7 @@ enum MediaFilter: String, CaseIterable, Identifiable {
         case .edited: return "Editadas"
         case .favorites: return "Favoritos"
         case .live: return "Live Photos"
+        case .hidden: return "Ocultos"
         }
     }
 
@@ -57,6 +59,7 @@ enum MediaFilter: String, CaseIterable, Identifiable {
         case .edited: return "slider.horizontal.3"
         case .favorites: return "heart.fill"
         case .live: return "livephoto"
+        case .hidden: return "eye.slash.fill"
         }
     }
 
@@ -70,11 +73,15 @@ enum MediaFilter: String, CaseIterable, Identifiable {
         case .edited: return (0x5B3FA8, 0x34236B)
         case .favorites: return (0x9D2497, 0x5E1460)
         case .live: return (0xB0361B, 0x6E1E0E)
+        case .hidden: return (0x475569, 0x1E293B)
         }
     }
 
     func matches(_ item: MediaItem, protectFavorites: Bool) -> Bool {
+        // Lo oculto solo aparece en su propio apartado.
+        if item.isHidden != (self == .hidden) { return false }
         switch self {
+        case .hidden: return true
         case .all: return !(protectFavorites && item.asset.isFavorite)
         case .heavy: return item.isVideo && item.bytes >= 100_000_000
         case .videos: return item.isVideo

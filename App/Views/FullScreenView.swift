@@ -65,5 +65,8 @@ struct FullScreenView: View {
         .background(Color.black.ignoresSafeArea())
         .onAppear { if item.isVideo { video.load(item.asset, autoplay: library.autoplay) } }
         .onDisappear { video.stop() }
+        .onChange(of: library.hiddenUnlocked) { _, unlocked in
+            if !unlocked && item.isHidden { dismiss() }
+        }
     }
 }

@@ -1,5 +1,6 @@
 import SwiftUI
 import Photos
+import LocalAuthentication
 
 @MainActor
 final class Library: ObservableObject {
@@ -14,6 +15,7 @@ final class Library: ObservableObject {
     @Published var tab: Tab = .home
     @Published var filter: MediaFilter = .all
     @Published var celebration: Celebration?
+    @Published var hiddenUnlocked = false
 
     @AppStorage("accent") var accentIndex = 0
     @AppStorage("appearance") var appearanceRaw = Appearance.system.rawValue
@@ -68,6 +70,7 @@ final class Library: ObservableObject {
 
         let options = PHFetchOptions()
         options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+        options.includeHiddenAssets = true
         let fetch = PHAsset.fetchAssets(with: options)
         var list: [MediaItem] = []
         list.reserveCapacity(fetch.count)
@@ -94,6 +97,24 @@ final class Library: ObservableObject {
         try? JSONEncoder().encode(cache).write(to: url)
         return list
     }
+
+    // MARK: - Ocultos
+
+    /// Pide Face ID (o el código del iPhone) antes de mostrar lo oculto.
+    func unlockHidden() async {
+        let context = LAContext()
+        var error: NSError?
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
+            // Solo se abre sin preguntar si el iPhone no tiene código.
+            hiddenUnlocked = error?.code == LAError.passcodeNotSet.rawValue
+            return
+        }
+        let ok = try? await context.evaluatePolicy(.deviceOwnerAuthentication,
+                                                   localizedReason: "Ver tus fotos y videos ocultos")
+        hiddenUnlocked = ok == true
+    }
+
+    func isLocked(_ item: MediaItem) -> Bool { item.isHidden && !hiddenUnlocked }
 
     // MARK: - Consultas
 

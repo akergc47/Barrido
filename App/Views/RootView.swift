@@ -17,6 +17,7 @@ struct RootView: View {
         .task { await library.reload() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await library.reload() } }
+            if phase == .background { library.hiddenUnlocked = false }
         }
         .fullScreenCover(item: $library.celebration) { result in
             DoneView(result: result)

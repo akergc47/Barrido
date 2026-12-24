@@ -22,6 +22,10 @@ struct AssetImage: View {
             }
             .clipped()
             .onAppear(perform: load)
+            .onChange(of: asset.localIdentifier) { _, _ in
+                image = nil
+                load()
+            }
             .onDisappear {
                 if let request { PHImageManager.default().cancelImageRequest(request) }
             }
@@ -59,7 +63,7 @@ final class PlayerModel: ObservableObject {
         let options = PHVideoRequestOptions()
         options.isNetworkAccessAllowed = true
         PHImageManager.default().requestPlayerItem(forVideo: asset, options: options) { [weak self] item, _ in
-            Task { @MainActor in
+            Task { @MainActor [weak self] in
                 guard let self, let item else { return }
                 self.player.replaceCurrentItem(with: item)
                 self.observe(item)
@@ -72,7 +76,7 @@ final class PlayerModel: ObservableObject {
     private func observe(_ item: AVPlayerItem) {
         let interval = CMTime(seconds: 0.25, preferredTimescale: 600)
         observer = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] now in
-            Task { @MainActor in
+            Task { @MainActor [weak self] in
                 guard let self, !self.scrubbing else { return }
                 self.time = now.seconds
             }
@@ -80,7 +84,7 @@ final class PlayerModel: ObservableObject {
         endObserver = NotificationCenter.default.addObserver(
             forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in self?.playing = false }
+            Task { @MainActor [weak self] in self?.playing = false }
         }
     }
 
@@ -90,10 +94,14 @@ final class PlayerModel: ObservableObject {
         playing = true
     }
 
+    func pause() {
+        player.pause()
+        playing = false
+    }
+
     func toggle() {
         if playing {
-            player.pause()
-            playing = false
+            pause()
         } else {
             player.isMuted = false
             play()

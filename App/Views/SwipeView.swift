@@ -95,6 +95,7 @@ struct SwipeCard: View {
         }
         .onAppear { if item.isVideo { video.load(item.asset, autoplay: library.autoplay) } }
         .onDisappear { video.stop() }
+        .onChange(of: viewing) { _, open in if open { video.pause() } }
         .fullScreenCover(isPresented: $viewing) { FullScreenView(item: item) }
     }
 

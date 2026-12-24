@@ -50,10 +50,11 @@ final class Library: ObservableObject {
         guard authorized, !loading else { return }
         loading = true
         progress = 0
-        let result = await Task.detached(priority: .userInitiated) { [weak self] () -> [MediaItem] in
-            Library.scan { value in
-                Task { @MainActor in self?.progress = value }
-            }
+        let report: @Sendable (Double) -> Void = { value in
+            Task { @MainActor [weak self] in self?.progress = value }
+        }
+        let result = await Task.detached(priority: .userInitiated) {
+            Library.scan(progress: report)
         }.value
         items = result
         loading = false

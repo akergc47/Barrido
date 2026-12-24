@@ -61,15 +61,18 @@ struct Confetti: View {
         if !reduceMotion {
             TimelineView(.animation) { timeline in
                 Canvas { context, size in
+                    let width = Double(size.width)
+                    let height = Double(size.height)
                     let elapsed = timeline.date.timeIntervalSince(start)
                     for i in 0..<120 {
                         let delay = Double((i * 29) % 22) / 10
                         let life = 2.4 + Double((i * 13) % 16) / 10
                         let t = (elapsed - delay) / life
                         guard t > 0, t < 1 else { continue }
-                        let x = size.width * Double((i * 37) % 100) / 100
-                            + sin(t * 6 + Double(i)) * 30
-                        let y = -20 + (size.height + 40) * t * t * 0.4 + (size.height + 40) * t * 0.6
+                        let column = Double((i * 37) % 100) / 100
+                        let x: Double = width * column + sin(t * 6 + Double(i)) * 30
+                        let fall: Double = 0.4 * t * t + 0.6 * t
+                        let y: Double = (height + 40) * fall - 20
                         var piece = context
                         piece.translateBy(x: x, y: y)
                         piece.rotate(by: .degrees(t * 720 + Double(i * 47)))

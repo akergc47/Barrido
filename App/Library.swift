@@ -19,6 +19,10 @@ final class Library: ObservableObject {
     @Published var hiddenUnlocked = false
     @Published var hiddenKind: MediaFilter = .all
     private var classifying = false
+    /// Grupos de duplicadas que ya se resolvieron.
+    @Published var resolvedGroups = Set(UserDefaults.standard.stringArray(forKey: "dupResolved") ?? []) {
+        didSet { UserDefaults.standard.set(Array(resolvedGroups), forKey: "dupResolved") }
+    }
 
     @AppStorage("accent") var accentIndex = 0
     @AppStorage("appearance") var appearanceRaw = Appearance.system.rawValue
@@ -231,6 +235,7 @@ final class Library: ObservableObject {
     func resetHistory() {
         decisions = [:]
         history = []
+        resolvedGroups = []
     }
 
     private func saveDecisions() {

@@ -1,0 +1,263 @@
+import SwiftUI
+import Photos
+import Vision
+
+/// Grupo encontrado al analizar, todavía sin mirar las decisiones de la persona.
+struct RawGroup: Sendable {
+    let ids: [String]
+    let exact: Bool
+    let sure: Bool
+}
+
+/// Grupo listo para mostrar: la primera es la que conviene conservar.
+struct DupGroup: Identifiable {
+    let id: String
+    let items: [MediaItem]
+    let exact: Bool
+    let sure: Bool
+
+    /// Las sobrantes. Un favorito nunca se sugiere para borrar.
+    var extras: [MediaItem] { items.dropFirst().filter { !$0.asset.isFavorite } }
+}
+
+/// Huella de una foto para compararla sin volver a leerla.
+struct PhotoPrint: Codable {
+    var modified: Double
+    var hash: UInt64
+    var sharp: Float
+    var gray: Data
+    var feature: Data
+}
+
+@MainActor
+final class DuplicateFinder: ObservableObject {
+    @Published var groups: [RawGroup] = []
+    @Published var sharpness: [String: Float] = [:]
+    @Published var progress: Double = 0
+    @Published var analyzing = false
+
+    func analyze(_ items: [MediaItem]) async {
+        guard !analyzing else { return }
+        analyzing = true
+        progress = 0
+        let visible = items.filter { !$0.isHidden }
+        let report: @Sendable (Double) -> Void = { value in
+            Task { @MainActor [weak self] in self?.progress = value }
+        }
+        let result = await Task.detached(priority: .userInitiated) {
+            DuplicateFinder.work(visible, progress: report)
+        }.value
+        groups = result.groups
+        sharpness = result.sharpness
+        analyzing = false
+    }
+
+    /// Cruza lo encontrado con lo que la persona ya decidió.
+    func visibleGroups(_ library: Library) -> [DupGroup] {
+        let byID = Dictionary(library.items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return groups.compactMap { raw in
+            let key = raw.ids.sorted().joined(separator: "|")
+            guard !library.resolvedGroups.contains(key) else { return nil }
+            let members = raw.ids.compactMap { byID[$0] }
+                .filter { !$0.isHidden && library.decisions[$0.id] != .drop }
+            guard members.count > 1 else { return nil }
+            let ordered = members.sorted { better($0, than: $1) }
+            return DupGroup(id: key, items: ordered, exact: raw.exact, sure: raw.sure)
+        }
+    }
+
+    /// Favorita, editada, más resolución, más nítida y, al final, más pesada.
+    private func better(_ a: MediaItem, than b: MediaItem) -> Bool {
+        if a.asset.isFavorite != b.asset.isFavorite { return a.asset.isFavorite }
+        if a.edited != b.edited { return a.edited }
+        let pa = Double(a.asset.pixelWidth * a.asset.pixelHeight)
+        let pb = Double(b.asset.pixelWidth * b.asset.pixelHeight)
+        if abs(pa - pb) > 0.1 * max(pa, pb) { return pa > pb }
+        let sa = sharpness[a.id] ?? 0
+        let sb = sharpness[b.id] ?? 0
+        if sa != sb { return sa > sb }
+        return a.bytes > b.bytes
+    }
+
+    // MARK: - Análisis (fuera de la pantalla principal)
+
+    nonisolated static func work(_ items: [MediaItem], progress: @escaping (Double) -> Void)
+        -> (groups: [RawGroup], sharpness: [String: Float]) {
+        let url = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("prints.plist")
+        var cache = (try? PropertyListDecoder().decode([String: PhotoPrint].self, from: Data(contentsOf: url))) ?? [:]
+        let encoder = PropertyListEncoder()
+        encoder.outputFormat = .binary
+
+        let photos = items.filter { !$0.isVideo }
+            .sorted { ($0.asset.creationDate ?? .distantPast) < ($1.asset.creationDate ?? .distantPast) }
+        var prints: [String: PhotoPrint] = [:]
+        for (index, item) in photos.enumerated() {
+            let modified = item.asset.modificationDate?.timeIntervalSince1970 ?? 0
+            if let saved = cache[item.id], saved.modified == modified {
+                prints[item.id] = saved
+            } else {
+                autoreleasepool {
+                    if let print = makePrint(item.asset, modified: modified) {
+                        prints[item.id] = print
+                        cache[item.id] = print
+                    }
+                }
+            }
+            if index % 25 == 0 { progress(Double(index) / Double(max(1, photos.count))) }
+            if index % 1000 == 999 { try? encoder.encode(cache).write(to: url) }
+        }
+        try? encoder.encode(cache).write(to: url)
+
+        // Une las que se parecen (unión de conjuntos).
+        var parent = Array(0..<photos.count)
+        func root(_ i: Int) -> Int {
+            var i = i
+            while parent[i] != i { parent[i] = parent[parent[i]]; i = parent[i] }
+            return i
+        }
+        var farthest: [Int: Float] = [:]
+        var links: [(Int, Int, Float)] = []
+
+        // Idénticas: pueden estar en cualquier fecha.
+        var buckets: [UInt64: [Int]] = [:]
+        for (i, item) in photos.enumerated() {
+            if let p = prints[item.id] { buckets[p.hash, default: []].append(i) }
+        }
+        for bucket in buckets.values where bucket.count > 1 {
+            let list = Array(bucket.prefix(200))
+            for (n, i) in list.enumerated() {
+                for j in list.dropFirst(n + 1) where root(i) != root(j) {
+                    if same(photos[i], photos[j], prints) { links.append((i, j, 0)) ; parent[root(j)] = root(i) }
+                }
+            }
+        }
+        // Parecidas: tomadas con poca diferencia de tiempo. Las capturas solo cuentan si son idénticas.
+        for i in photos.indices where !photos[i].isScreenshot {
+            guard let a = prints[photos[i].id], let date = photos[i].asset.creationDate else { continue }
+            for j in (i + 1)..<min(photos.count, i + 9) where !photos[j].isScreenshot {
+                guard let b = prints[photos[j].id], let other = photos[j].asset.creationDate,
+                      other.timeIntervalSince(date) <= 120 else { continue }
+                let d = distance(a.feature, b.feature)
+                if d < 0.5 {
+                    links.append((i, j, d))
+                    parent[root(j)] = root(i)
+                }
+            }
+        }
+        for (i, _, d) in links { farthest[root(i)] = max(farthest[root(i)] ?? 0, d) }
+
+        var members: [Int: [Int]] = [:]
+        for i in photos.indices { members[root(i), default: []].append(i) }
+        var found: [(Date, RawGroup)] = []
+        for (key, list) in members where list.count > 1 {
+            let first = photos[list[0]]
+            let exact = list.dropFirst().allSatisfy { same(first, photos[$0], prints) }
+            let group = RawGroup(ids: list.map { photos[$0].id }, exact: exact,
+                                 sure: exact || (farthest[key] ?? 1) < 0.3)
+            found.append((first.asset.creationDate ?? .distantPast, group))
+        }
+
+        // Videos idénticos: misma duración, medidas y peso.
+        var videos: [String: [MediaItem]] = [:]
+        for item in items where item.isVideo && item.bytes > 0 {
+            let key = "\(Int(item.asset.duration * 10))-\(item.asset.pixelWidth)x\(item.asset.pixelHeight)-\(item.bytes)"
+            videos[key, default: []].append(item)
+        }
+        for list in videos.values where list.count > 1 {
+            found.append((list[0].asset.creationDate ?? .distantPast,
+                          RawGroup(ids: list.map(\.id), exact: true, sure: true)))
+        }
+
+        let groups = found.sorted { $0.0 > $1.0 }.map(\.1)
+        return (groups, prints.mapValues(\.sharp))
+    }
+
+    nonisolated static func same(_ a: MediaItem, _ b: MediaItem, _ prints: [String: PhotoPrint]) -> Bool {
+        guard let x = prints[a.id], let y = prints[b.id], x.gray.count == y.gray.count else { return false }
+        let ra = Double(a.asset.pixelWidth) / Double(max(1, a.asset.pixelHeight))
+        let rb = Double(b.asset.pixelWidth) / Double(max(1, b.asset.pixelHeight))
+        guard abs(ra - rb) < 0.02 else { return false }
+        var total = 0
+        var worst = 0
+        for (m, n) in zip(x.gray, y.gray) {
+            let diff = abs(Int(m) - Int(n))
+            total += diff
+            worst = max(worst, diff)
+        }
+        return Double(total) / Double(max(1, x.gray.count)) < 1.5 && worst < 20
+    }
+
+    nonisolated static func distance(_ a: Data, _ b: Data) -> Float {
+        guard a.count == b.count, !a.isEmpty else { return 10 }
+        return a.withUnsafeBytes { x in
+            b.withUnsafeBytes { y in
+                let u = x.bindMemory(to: Float.self)
+                let v = y.bindMemory(to: Float.self)
+                var sum: Float = 0
+                for i in 0..<u.count { sum += (u[i] - v[i]) * (u[i] - v[i]) }
+                return sum.squareRoot()
+            }
+        }
+    }
+
+    nonisolated static func makePrint(_ asset: PHAsset, modified: Double) -> PhotoPrint? {
+        let options = PHImageRequestOptions()
+        options.isSynchronous = true
+        options.isNetworkAccessAllowed = false
+        options.resizeMode = .fast
+        var image: CGImage?
+        for mode in [PHImageRequestOptionsDeliveryMode.highQualityFormat, .fastFormat] where image == nil {
+            options.deliveryMode = mode
+            PHImageManager.default().requestImage(for: asset, targetSize: CGSize(width: 360, height: 360),
+                                                  contentMode: .aspectFit, options: options) { result, _ in
+                image = result?.cgImage
+            }
+        }
+        guard let image else { return nil }
+
+        let request = VNGenerateImageFeaturePrintRequest()
+        request.revision = VNGenerateImageFeaturePrintRequestRevision2
+        try? VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+        guard let feature = request.results?.first?.data,
+              let small = gray(image, 9, 8),
+              let medium = gray(image, 32, 32),
+              let large = gray(image, 256, 256) else { return nil }
+
+        var hash: UInt64 = 0
+        for row in 0..<8 {
+            for column in 0..<8 {
+                hash <<= 1
+                if small[row * 9 + column] > small[row * 9 + column + 1] { hash |= 1 }
+            }
+        }
+        // Nitidez: cuánto cambian los bordes (varianza del laplaciano).
+        var sum: Float = 0
+        var squares: Float = 0
+        for y in 1..<255 {
+            for x in 1..<255 {
+                let i = y * 256 + x
+                let value = Float(4 * Int(large[i]) - Int(large[i - 1]) - Int(large[i + 1])
+                                  - Int(large[i - 256]) - Int(large[i + 256]))
+                sum += value
+                squares += value * value
+            }
+        }
+        let n = Float(254 * 254)
+        let sharp = squares / n - (sum / n) * (sum / n)
+        return PhotoPrint(modified: modified, hash: hash, sharp: sharp, gray: Data(medium), feature: feature)
+    }
+
+    nonisolated static func gray(_ image: CGImage, _ width: Int, _ height: Int) -> [UInt8]? {
+        var pixels = [UInt8](repeating: 0, count: width * height)
+        let ok = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(data: buffer.baseAddress, width: width, height: height,
+                                          bitsPerComponent: 8, bytesPerRow: width,
+                                          space: CGColorSpaceCreateDeviceGray(),
+                                          bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
+        }
+        return ok ? pixels : nil
+    }
+}

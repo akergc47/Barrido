@@ -3,6 +3,8 @@ import SwiftUI
 struct HomeView: View {
     @EnvironmentObject private var library: Library
     @State private var current: MediaFilter? = .all
+    @StateObject private var finder = DuplicateFinder()
+    @State private var showingDuplicates = false
 
     private var focus: MediaFilter { current ?? .all }
 
@@ -19,11 +21,37 @@ struct HomeView: View {
                 } else {
                     carousel
                     panel
+                    duplicatesRow
                 }
             }
             .padding(20)
         }
         .background(Color.screen)
+        .fullScreenCover(isPresented: $showingDuplicates) { DuplicatesView(finder: finder) }
+    }
+
+    private var duplicatesRow: some View {
+        let groups = finder.visibleGroups(library)
+        return Button { showingDuplicates = true } label: {
+            HStack(spacing: 14) {
+                Image(systemName: "square.on.square")
+                    .font(.title3.weight(.bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 48, height: 48)
+                    .background(Color(hex: 0x0E5C36), in: RoundedRectangle(cornerRadius: 15))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Duplicadas y parecidas").font(.subheadline.weight(.heavy))
+                    Text(groups.isEmpty ? "Toca para buscarlas" : "\(groups.count) grupos por revisar")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").foregroundStyle(.secondary)
+            }
+            .padding(14)
+            .background(Color.card, in: RoundedRectangle(cornerRadius: 24))
+        }
+        .buttonStyle(.plain)
     }
 
     private var summary: String {

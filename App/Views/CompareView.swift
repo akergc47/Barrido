@@ -8,8 +8,8 @@ struct CompareView: View {
     @ObservedObject var finder: DuplicateFinder
 
     @State private var index = 0
-    @State private var a: MediaItem?
-    @State private var rest: [MediaItem] = []
+    /// Las que faltan por decidir del grupo; se ven de dos en dos.
+    @State private var queue: [MediaItem] = []
     @State private var split: Double = 0.5
     @State private var viewing: MediaItem?
 
@@ -36,7 +36,9 @@ struct CompareView: View {
                         .background(blue.opacity(0.18), in: Capsule())
                 }
             }
-            if let a, let b = rest.first {
+            if queue.count > 1 {
+                let a = queue[0]
+                let b = queue[1]
                 comparator(a, b)
                 Slider(value: $split, in: 0...1)
                     .tint(blue)
@@ -65,9 +67,10 @@ struct CompareView: View {
                         .disabled(library.isProtected(a) || library.isProtected(b))
                         .opacity(library.isProtected(a) || library.isProtected(b) ? 0.4 : 1)
                 }
-                Text("Grupo \(index + 1) de \(groups.count)" + (rest.count > 1 ? " · quedan \(rest.count) por comparar" : ""))
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                position
+            } else if let last = queue.first {
+                single(last)
+                position
             } else {
                 Spacer()
             }
@@ -75,8 +78,43 @@ struct CompareView: View {
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
         .background(Color.screen)
-        .onAppear { if a == nil { load() } }
+        .onAppear { if queue.isEmpty { load() } }
         .fullScreenCover(item: $viewing) { FullScreenView(item: $0) }
+    }
+
+    private var position: some View {
+        Text("Grupo \(index + 1) de \(groups.count)" + (queue.count > 2 ? " · faltan \(queue.count) fotos" : ""))
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(.secondary)
+    }
+
+    /// La que sobra cuando el grupo tiene un número impar.
+    @ViewBuilder
+    private func single(_ item: MediaItem) -> some View {
+        Text("Falta esta. ¿Te la quedas?")
+            .font(.headline)
+        GeometryReader { space in
+            ZStack {
+                Color.black
+                picture(item, space.size)
+            }
+            .contentShape(Rectangle())
+            .onTapGesture { viewing = item }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 22))
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel("Ver en grande")
+        Text("\(Fmt.size(item.bytes)) · \(item.asset.pixelWidth)×\(item.asset.pixelHeight) · \(Fmt.date(item.asset.creationDate))")
+            .font(.footnote.weight(.semibold))
+        protectButton("foto", item)
+        HStack(spacing: 10) {
+            Button("Quedármela") { chooseLast(drop: false) }
+                .buttonStyle(PillButtonStyle(fill: .keep))
+            Button("Eliminarla") { chooseLast(drop: true) }
+                .buttonStyle(PillButtonStyle(fill: .drop))
+                .disabled(library.isProtected(item))
+                .opacity(library.isProtected(item) ? 0.4 : 1)
+        }
     }
 
     private func comparator(_ a: MediaItem, _ b: MediaItem) -> some View {
@@ -161,7 +199,7 @@ struct CompareView: View {
         return Button {
             if on { library.unprotect([item]) } else { library.protect([item]) }
         } label: {
-            Label(on ? "\(letter) protegida" : "Proteger \(letter)", systemImage: on ? "lock.shield.fill" : "lock.shield")
+            Label(on ? "\(letter.capitalized) protegida" : "Proteger \(letter)", systemImage: on ? "lock.shield.fill" : "lock.shield")
                 .font(.footnote.weight(.bold))
                 .frame(minHeight: 44)
         }
@@ -173,30 +211,29 @@ struct CompareView: View {
             dismiss()
             return
         }
-        a = groups[index].items.first
-        rest = Array(groups[index].items.dropFirst())
+        queue = groups[index].items
         split = 0.5
     }
 
     private func choose(dropA: Bool, dropB: Bool) {
-        guard let current = a, let other = rest.first else { return }
-        rest.removeFirst()
-        if dropA && dropB {
-            library.mark([current, other], .drop)
-            // Sigue la comparación con las que queden; una sola sin rival se conserva.
-            a = rest.isEmpty ? nil : rest.removeFirst()
-        } else if dropA {
-            library.mark([current], .drop)
-            a = other
-        } else {
-            library.mark([other], dropB ? .drop : .keep)
-        }
+        guard queue.count > 1 else { return }
+        library.mark([queue[0]], dropA ? .drop : .keep)
+        library.mark([queue[1]], dropB ? .drop : .keep)
+        queue.removeFirst(2)
         split = 0.5
-        if rest.isEmpty {
-            if let winner = a { library.mark([winner], .keep) }
-            library.resolvedGroups.insert(groups[index].id)
-            index += 1
-            load()
-        }
+        if queue.isEmpty { finishGroup() }
+    }
+
+    private func chooseLast(drop: Bool) {
+        guard let last = queue.first else { return }
+        library.mark([last], drop ? .drop : .keep)
+        queue = []
+        finishGroup()
+    }
+
+    private func finishGroup() {
+        library.resolvedGroups.insert(groups[index].id)
+        index += 1
+        load()
     }
 }

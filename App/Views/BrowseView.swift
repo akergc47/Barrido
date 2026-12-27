@@ -88,13 +88,6 @@ struct BrowseView: View {
         .sheet(isPresented: $picking) { FilterSheet() }
         .fullScreenCover(item: $viewing) { FullScreenView(item: $0) }
     }
-
-    /// Todo lo que hay entre donde empezó el dedo y donde va; al regresar, se deshace.
-    private func select(_ list: [MediaItem], to index: Int) {
-        guard list.indices.contains(index), list.indices.contains(dragStart) else { return }
-        let range = list[min(dragStart, index)...max(dragStart, index)].map(\.id)
-        selected = dragAdds ? before.union(range) : before.subtracting(range)
-    }
 }
 
 struct Thumb: View {

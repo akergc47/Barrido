@@ -21,6 +21,13 @@ struct SwipeView: View {
                 LockedHiddenView()
             } else if library.filter == .hidden && !library.loading && library.matching(.hidden).isEmpty {
                 NoHiddenView()
+            } else if library.filter == .saved || (library.filter == .hidden && library.hiddenKind == .saved) {
+                Spacer()
+                ContentUnavailableView("Protegidos", systemImage: "lock.shield.fill",
+                                       description: Text("No se barren. Velos o quítales la protección en Explorar."))
+                Button("Abrir Explorar") { library.tab = .browse }
+                    .buttonStyle(PillButtonStyle(fill: library.accent.color))
+                Spacer()
             } else if let item = deck.first {
                 SwipeCard(item: item)
                     .id(item.id)
@@ -87,7 +94,7 @@ struct SwipeCard: View {
                     .padding(.vertical, 6)
                     .background(Color.card, in: RoundedRectangle(cornerRadius: 22))
             }
-            HStack(spacing: 28) {
+            HStack(spacing: 20) {
                 round("xmark", "Borrar", .drop, 66) { send(.drop) }
                 Button { library.undo() } label: {
                     Image(systemName: "arrow.uturn.backward")
@@ -97,6 +104,14 @@ struct SwipeCard: View {
                 }
                 .disabled(library.history.isEmpty)
                 .accessibilityLabel("Deshacer")
+                Button { library.protect([item]) } label: {
+                    Image(systemName: "lock.shield.fill")
+                        .font(.title3.weight(.heavy))
+                        .foregroundStyle(Color.keep)
+                        .frame(width: 50, height: 50)
+                        .background(Color.card, in: Circle())
+                }
+                .accessibilityLabel("Proteger para no borrarlo")
                 round("checkmark", "Guardar", .keep, 66) { send(.keep) }
             }
         }
@@ -197,13 +212,13 @@ struct FilterBar: View {
     @Binding var picking: Bool
 
     var body: some View {
-        let list = library.currentPending
+        let list = library.shown(library.filter, within: library.hiddenKind)
         Button { picking = true } label: {
             HStack(spacing: 12) {
                 FilterIcon(filter: library.filter)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(library.filter.label).font(.subheadline.weight(.heavy))
-                    Text("\(list.count) por revisar · \(Fmt.size(library.bytes(list)))")
+                    Text("\(list.count) \(library.currentLabel.hasSuffix("Protegidos") ? "protegidos" : "por revisar") · \(Fmt.size(library.bytes(list)))")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -246,12 +261,12 @@ struct FilterSheet: View {
                     library.filter = filter
                     dismiss()
                 } label: {
-                    let list = library.pending(filter)
+                    let list = library.shown(filter)
                     HStack(spacing: 12) {
                         FilterIcon(filter: filter)
                         VStack(alignment: .leading) {
                             Text(filter.label).font(.subheadline.weight(.bold))
-                            Text("\(list.count) por revisar · \(Fmt.size(library.bytes(list)))")
+                            Text("\(list.count) \(filter == .saved ? "protegidos" : "por revisar") · \(Fmt.size(library.bytes(list)))")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }

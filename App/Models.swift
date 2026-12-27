@@ -34,7 +34,7 @@ enum Decision: String, Codable {
 }
 
 enum MediaFilter: String, CaseIterable, Identifiable {
-    case all, heavy, videos, screenshots, photos, images, edited, favorites, live, hidden
+    case all, heavy, heavyPhotos, videos, screenshots, photos, images, edited, favorites, live, saved, hidden
 
     var id: String { rawValue }
 
@@ -42,6 +42,8 @@ enum MediaFilter: String, CaseIterable, Identifiable {
         switch self {
         case .all: return "Todo"
         case .heavy: return "Videos pesados"
+        case .heavyPhotos: return "Fotos pesadas"
+        case .saved: return "Protegidos"
         case .videos: return "Videos"
         case .screenshots: return "Capturas"
         case .photos: return "Fotos"
@@ -57,6 +59,8 @@ enum MediaFilter: String, CaseIterable, Identifiable {
         switch self {
         case .all: return "square.grid.2x2.fill"
         case .heavy: return "video.fill"
+        case .heavyPhotos: return "photo.badge.exclamationmark"
+        case .saved: return "lock.shield.fill"
         case .videos: return "play.rectangle.fill"
         case .screenshots: return "camera.viewfinder"
         case .photos: return "camera.fill"
@@ -72,6 +76,8 @@ enum MediaFilter: String, CaseIterable, Identifiable {
         switch self {
         case .all: return (0x6D48F0, 0x3B22A8)
         case .heavy: return (0xC0266F, 0x7C1650)
+        case .heavyPhotos: return (0x9A3412, 0x5C1D09)
+        case .saved: return (0x0E5C36, 0x07301C)
         case .videos: return (0x1D4ED8, 0x152E7A)
         case .screenshots: return (0xC2410C, 0x7C2408)
         case .photos: return (0x0F766E, 0x0B4A46)
@@ -83,16 +89,12 @@ enum MediaFilter: String, CaseIterable, Identifiable {
         }
     }
 
-    func matches(_ item: MediaItem, protectFavorites: Bool) -> Bool {
-        // Lo oculto solo aparece en su propio apartado.
-        if item.isHidden != (self == .hidden) { return false }
-        return matchesKind(item, protectFavorites: protectFavorites)
-    }
-
     /// Solo el tipo, sin mirar si está oculto. Sirve para filtrar dentro de Ocultos.
     func matchesKind(_ item: MediaItem, protectFavorites: Bool) -> Bool {
         switch self {
         case .hidden: return true
+        case .saved: return false  // Lo decide la biblioteca, que sabe qué está protegido.
+        case .heavyPhotos: return !item.isVideo && item.bytes >= 5_000_000
         case .all: return !(protectFavorites && item.asset.isFavorite)
         case .heavy: return item.isVideo && item.bytes >= 100_000_000
         case .videos: return item.isVideo

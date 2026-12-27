@@ -19,6 +19,10 @@ final class Library: ObservableObject {
     @Published var hiddenUnlocked = false
     @Published var hiddenKind: MediaFilter = .all
     private var classifying = false
+    /// Protegidos: nunca llegan a «Por borrar», aunque se reinicie el historial.
+    @Published var protectedIDs = Set(UserDefaults.standard.stringArray(forKey: "protected") ?? []) {
+        didSet { UserDefaults.standard.set(Array(protectedIDs), forKey: "protected") }
+    }
     /// Grupos de duplicadas que ya se resolvieron.
     @Published var resolvedGroups = Set(UserDefaults.standard.stringArray(forKey: "dupResolved") ?? []) {
         didSet { UserDefaults.standard.set(Array(resolvedGroups), forKey: "dupResolved") }
@@ -185,13 +189,36 @@ final class Library: ObservableObject {
     /// `within` solo se usa dentro de Ocultos.
     func matching(_ filter: MediaFilter, within kind: MediaFilter = .all) -> [MediaItem] {
         items.filter { item in
-            guard filter.matches(item, protectFavorites: protectFavorites) else { return false }
-            return filter != .hidden || kind.matchesKind(item, protectFavorites: protectFavorites)
+            if filter == .hidden { return item.isHidden && passes(kind, item) }
+            return !item.isHidden && passes(filter, item)
         }
     }
 
+    private func passes(_ kind: MediaFilter, _ item: MediaItem) -> Bool {
+        kind == .saved ? isProtected(item) : kind.matchesKind(item, protectFavorites: protectFavorites)
+    }
+
     func pending(_ filter: MediaFilter, within kind: MediaFilter = .all) -> [MediaItem] {
-        matching(filter, within: kind).filter { decisions[$0.id] == nil }
+        matching(filter, within: kind).filter { decisions[$0.id] == nil && !isProtected($0) }
+    }
+
+    /// Lo que se cuenta en cada tarjeta: por revisar o, en Protegidos, todos.
+    func shown(_ filter: MediaFilter, within kind: MediaFilter = .all) -> [MediaItem] {
+        let saved = filter == .saved || (filter == .hidden && kind == .saved)
+        return saved ? matching(filter, within: kind) : pending(filter, within: kind)
+    }
+
+    // MARK: - Protección
+
+    func isProtected(_ item: MediaItem) -> Bool { protectedIDs.contains(item.id) }
+
+    func protect(_ list: [MediaItem]) {
+        clear(list)
+        protectedIDs.formUnion(list.map(\.id))
+    }
+
+    func unprotect(_ list: [MediaItem]) {
+        protectedIDs.subtract(list.map(\.id))
     }
 
     // Lo que se está barriendo ahora, con el filtro de Ocultos aplicado.
@@ -201,7 +228,7 @@ final class Library: ObservableObject {
         filter == .hidden && hiddenKind != .all ? "\(filter.label) · \(hiddenKind.label)" : filter.label
     }
 
-    var trash: [MediaItem] { items.filter { decisions[$0.id] == .drop } }
+    var trash: [MediaItem] { items.filter { decisions[$0.id] == .drop && !isProtected($0) } }
     var keptCount: Int { items.filter { decisions[$0.id] == .keep }.count }
 
     func bytes(_ list: [MediaItem]) -> Int64 { list.reduce(0) { $0 + $1.bytes } }
@@ -209,6 +236,7 @@ final class Library: ObservableObject {
     // MARK: - Decisiones
 
     func decide(_ item: MediaItem, _ decision: Decision) {
+        if decision == .drop && isProtected(item) { return }
         decisions[item.id] = decision
         history.append(item.id)
     }
@@ -220,7 +248,7 @@ final class Library: ObservableObject {
 
     func mark(_ list: [MediaItem], _ decision: Decision) {
         var copy = decisions
-        for item in list { copy[item.id] = decision }
+        for item in list where decision != .drop || !isProtected(item) { copy[item.id] = decision }
         decisions = copy
     }
 

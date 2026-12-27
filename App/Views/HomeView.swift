@@ -70,7 +70,7 @@ struct HomeView: View {
                             withAnimation(.snappy) { current = filter }
                         }
                     } label: {
-                        DeckCard(filter: filter, list: library.pending(filter),
+                        DeckCard(filter: filter, list: library.shown(filter),
                                  previews: filter != .hidden || library.hiddenUnlocked)
                     }
                     .buttonStyle(.plain)
@@ -95,11 +95,11 @@ struct HomeView: View {
     }
 
     private var panel: some View {
-        let list = library.pending(focus)
+        let list = library.shown(focus)
         return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .bottom) {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("PUEDES LIBERAR HASTA")
+                    Text(focus == .saved ? "PROTEGIDOS" : "PUEDES LIBERAR HASTA")
                         .font(.caption2.weight(.bold))
                         .foregroundStyle(.secondary)
                     Text(Fmt.size(library.bytes(list)))
@@ -114,7 +114,7 @@ struct HomeView: View {
                     .buttonBorderShape(.capsule)
                     .controlSize(.large)
             }
-            Button("Barrer \(focus == .all ? "todo" : "«\(focus.label)»")") { open(.swipe) }
+            Button(focus == .saved ? "Ver protegidos" : "Barrer \(focus == .all ? "todo" : "«\(focus.label)»")") { open(.swipe) }
                 .buttonStyle(PillButtonStyle(fill: Color(light: 0x111114, dark: 0xF4F4F7),
                                              text: Color(light: 0xFFFFFF, dark: 0x111114)))
         }
@@ -124,7 +124,7 @@ struct HomeView: View {
 
     private func open(_ tab: Library.Tab) {
         library.filter = focus
-        library.tab = tab
+        library.tab = focus == .saved ? .browse : tab
     }
 }
 
@@ -147,7 +147,7 @@ struct DeckCard: View {
                         .font(.title3.weight(.heavy))
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
-                    Text("\(list.count) por revisar · \(Fmt.size(list.reduce(0) { $0 + $1.bytes }))")
+                    Text("\(list.count) \(filter == .saved ? "protegidos" : "por revisar") · \(Fmt.size(list.reduce(0) { $0 + $1.bytes }))")
                         .font(.footnote.weight(.semibold))
                 }
                 .frame(maxWidth: .infinity)

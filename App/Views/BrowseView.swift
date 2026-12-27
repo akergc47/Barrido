@@ -5,11 +5,6 @@ struct BrowseView: View {
     @State private var selected: Set<String> = []
     @State private var picking = false
     @State private var viewing: MediaItem?
-    // Estado mientras se arrastra el dedo.
-    @State private var dragStart = 0
-    @State private var dragAdds = true
-    @State private var before: Set<String> = []
-
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: 3)
 
     var body: some View {
@@ -52,26 +47,35 @@ struct BrowseView: View {
                             .accessibilityAddTraits(selected.contains(item.id) ? [.isButton, .isSelected] : .isButton)
                     }
                 }
-                .background(
-                    DragSelect(count: list.count, columns: 3, spacing: 6,
-                               began: { index in
-                                   guard list.indices.contains(index) else { return }
-                                   before = selected
-                                   dragStart = index
-                                   dragAdds = !selected.contains(list[index].id)
-                                   select(list, to: index)
-                               },
-                               moved: { index in select(list, to: index) })
-                )
+                .modifier(DragSelecting(list: list, selected: $selected, spacing: 6))
             }
             }
             if !chosen.isEmpty {
-                Button("Mandar \(chosen.count) a «Por borrar» · \(Fmt.size(library.bytes(chosen)))") {
-                    library.mark(chosen, .drop)
-                    selected = []
-                    library.tab = .review
+                let free = chosen.filter { !library.isProtected($0) }
+                if free.isEmpty {
+                    Button("Quitar protección a \(chosen.count)") {
+                        library.unprotect(chosen)
+                        selected = []
+                    }
+                    .buttonStyle(PillButtonStyle(fill: library.accent.color))
+                } else {
+                    HStack(spacing: 10) {
+                        Button("Proteger \(free.count)") {
+                            library.protect(free)
+                            selected = []
+                        }
+                        .buttonStyle(PillButtonStyle(fill: .keep))
+                        Button("Borrar \(free.count)") {
+                            library.mark(free, .drop)
+                            selected = []
+                            library.tab = .review
+                        }
+                        .buttonStyle(PillButtonStyle(fill: .drop))
+                    }
+                    Text("\(Fmt.size(library.bytes(free))) · «Borrar» los manda primero a «Por borrar»")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
-                .buttonStyle(PillButtonStyle(fill: .drop))
             }
         }
         .padding(.horizontal, 20)
@@ -80,6 +84,7 @@ struct BrowseView: View {
         .onChange(of: library.filter) { _, _ in selected = [] }
         .onChange(of: library.hiddenKind) { _, _ in selected = [] }
         .onChange(of: library.protectFavorites) { _, _ in selected = [] }
+        .onChange(of: library.hiddenUnlocked) { _, _ in selected = [] }
         .sheet(isPresented: $picking) { FilterSheet() }
         .fullScreenCover(item: $viewing) { FullScreenView(item: $0) }
     }
@@ -120,6 +125,17 @@ struct Thumb: View {
                     .padding(.vertical, 3)
                     .background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 7))
                     .padding(5)
+            }
+            .overlay(alignment: .topLeading) {
+                if library.isProtected(item) {
+                    Image(systemName: "lock.shield.fill")
+                        .font(.footnote)
+                        .foregroundStyle(.white)
+                        .padding(5)
+                        .background(Color.keep, in: Circle())
+                        .padding(4)
+                        .accessibilityLabel("Protegido")
+                }
             }
             .overlay(alignment: .topTrailing) {
                 if marked {

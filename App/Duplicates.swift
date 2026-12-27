@@ -15,9 +15,8 @@ struct DupGroup: Identifiable {
     let items: [MediaItem]
     let exact: Bool
     let sure: Bool
-
-    /// Las sobrantes. Un favorito nunca se sugiere para borrar.
-    var extras: [MediaItem] { items.dropFirst().filter { !$0.asset.isFavorite } }
+    /// Las sobrantes. Nunca incluye favoritos ni protegidos.
+    let extras: [MediaItem]
 }
 
 /// Huella de una foto para compararla sin volver a leerla.
@@ -40,7 +39,7 @@ final class DuplicateFinder: ObservableObject {
         guard !analyzing else { return }
         analyzing = true
         progress = 0
-        let visible = items.filter { !$0.isHidden }
+        let visible = items
         let report: @Sendable (Double) -> Void = { value in
             Task { @MainActor [weak self] in self?.progress = value }
         }
@@ -53,16 +52,20 @@ final class DuplicateFinder: ObservableObject {
     }
 
     /// Cruza lo encontrado con lo que la persona ya decidió.
-    func visibleGroups(_ library: Library) -> [DupGroup] {
+    func visibleGroups(_ library: Library, hidden: Bool = false) -> [DupGroup] {
         let byID = Dictionary(library.items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return groups.compactMap { raw in
             let key = raw.ids.sorted().joined(separator: "|")
             guard !library.resolvedGroups.contains(key) else { return nil }
             let members = raw.ids.compactMap { byID[$0] }
-                .filter { !$0.isHidden && library.decisions[$0.id] != .drop }
+                .filter { $0.isHidden == hidden && library.decisions[$0.id] != .drop }
             guard members.count > 1 else { return nil }
-            let ordered = members.sorted { better($0, than: $1) }
-            return DupGroup(id: key, items: ordered, exact: raw.exact, sure: raw.sure)
+            let ordered = members.sorted { a, b in
+                if library.isProtected(a) != library.isProtected(b) { return library.isProtected(a) }
+                return better(a, than: b)
+            }
+            let extras = Array(ordered.dropFirst()).filter { !$0.asset.isFavorite && !library.isProtected($0) }
+            return DupGroup(id: key, items: ordered, exact: raw.exact, sure: raw.sure, extras: extras)
         }
     }
 

@@ -42,15 +42,24 @@ struct CompareView: View {
                     .tint(blue)
                     .accessibilityLabel("Mover la línea para comparar")
                 details(a, b)
+                HStack {
+                    protectButton("A", a)
+                    Spacer()
+                    protectButton("B", b)
+                }
                 HStack(spacing: 10) {
                     Button("Quedarme A") { choose(dropA: false, dropB: true) }
                         .buttonStyle(PillButtonStyle(fill: blue))
+                        .disabled(library.isProtected(b))
+                        .opacity(library.isProtected(b) ? 0.4 : 1)
                     Button("Ambas") { choose(dropA: false, dropB: false) }
                         .font(.subheadline.weight(.bold))
                         .frame(width: 84, height: 52)
                         .background(Color.card, in: Capsule())
                     Button("Quedarme B") { choose(dropA: true, dropB: false) }
                         .buttonStyle(PillButtonStyle(fill: ink))
+                        .disabled(library.isProtected(a))
+                        .opacity(library.isProtected(a) ? 0.4 : 1)
                 }
                 Text("Grupo \(index + 1) de \(groups.count)" + (rest.count > 1 ? " · quedan \(rest.count) por comparar" : ""))
                     .font(.footnote.weight(.semibold))
@@ -141,6 +150,18 @@ struct CompareView: View {
         .font(.footnote)
         .lineLimit(1)
         .minimumScaleFactor(0.6)
+    }
+
+    private func protectButton(_ letter: String, _ item: MediaItem) -> some View {
+        let on = library.isProtected(item)
+        return Button {
+            if on { library.unprotect([item]) } else { library.protect([item]) }
+        } label: {
+            Label(on ? "\(letter) protegida" : "Proteger \(letter)", systemImage: on ? "lock.shield.fill" : "lock.shield")
+                .font(.footnote.weight(.bold))
+                .frame(minHeight: 44)
+        }
+        .tint(Color.keep)
     }
 
     private func load() {

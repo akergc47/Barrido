@@ -140,3 +140,35 @@ struct DragSelect: UIViewRepresentable {
         }
     }
 }
+
+/// Aplica la selección arrastrando a una cuadrícula de 3 columnas.
+struct DragSelecting: ViewModifier {
+    let list: [MediaItem]
+    @Binding var selected: Set<String>
+    var spacing: CGFloat
+
+    @State private var start = 0
+    @State private var adds = true
+    @State private var before: Set<String> = []
+
+    func body(content: Content) -> some View {
+        content.background(
+            DragSelect(count: list.count, columns: 3, spacing: spacing,
+                       began: { index in
+                           guard list.indices.contains(index) else { return }
+                           before = selected
+                           start = index
+                           adds = !selected.contains(list[index].id)
+                           select(index)
+                       },
+                       moved: { select($0) })
+        )
+    }
+
+    /// Todo lo que hay entre donde empezó el dedo y donde va; al regresar, se deshace.
+    private func select(_ index: Int) {
+        guard list.indices.contains(index), list.indices.contains(start) else { return }
+        let range = list[min(start, index)...max(start, index)].map(\.id)
+        selected = adds ? before.union(range) : before.subtracting(range)
+    }
+}

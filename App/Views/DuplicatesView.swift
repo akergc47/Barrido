@@ -6,25 +6,60 @@ struct CompareRequest: Identifiable {
     let groups: [DupGroup]
 }
 
+enum DupType: String, CaseIterable, Identifiable {
+    case all = "Todas", photos = "Fotos", screenshots = "Capturas", videos = "Videos"
+    var id: String { rawValue }
+
+    func includes(_ group: DupGroup) -> Bool {
+        guard let first = group.items.first else { return false }
+        switch self {
+        case .all: return true
+        case .photos: return !first.isVideo && !first.isScreenshot
+        case .screenshots: return first.isScreenshot
+        case .videos: return first.isVideo
+        }
+    }
+}
+
 /// Lista con la mejor de cada grupo ya elegida.
 struct DuplicatesView: View {
     @EnvironmentObject private var library: Library
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var finder: DuplicateFinder
+    var startHidden = false
+    @StateObject private var hiddenFinder = DuplicateFinder()
+    @State private var hidden = false
+    @State private var type = DupType.all
     @State private var switches: [String: Bool] = [:]
     @State private var comparing: CompareRequest?
 
     private let green = Color(hex: 0x0E5C36)
 
     var body: some View {
-        let groups = finder.visibleGroups(library)
+        let active = hidden ? hiddenFinder : finder
+        let locked = hidden && !library.hiddenUnlocked
+        let groups = locked ? [] : active.visibleGroups(library, hidden: hidden).filter { type.includes($0) }
         let chosen = groups.filter { isOn($0) }.flatMap(\.extras)
 
         VStack(spacing: 0) {
             header(chosen)
-            if finder.analyzing {
+            VStack(spacing: 8) {
+                Picker("Dónde buscar", selection: $hidden) {
+                    Text("Fototeca").tag(false)
+                    Text("Ocultos").tag(true)
+                }
+                Picker("Tipo", selection: $type) {
+                    ForEach(DupType.allCases) { Text($0.rawValue).tag($0) }
+                }
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, 20)
+            .padding(.top, 10)
+            if locked {
+                LockedHiddenView().padding(.horizontal, 20)
+            } else if active.analyzing {
                 Spacer()
-                ProgressView("Buscando parecidas…", value: finder.progress)
+                ProgressView("Buscando parecidas…", value: active.progress)
                     .padding(30)
                 Text("La primera vez tarda más. Deja la app abierta.")
                     .font(.footnote)
@@ -58,8 +93,16 @@ struct DuplicatesView: View {
             }
         }
         .background(Color.screen)
-        .task { await finder.analyze(library.items) }
-        .fullScreenCover(item: $comparing) { CompareView(groups: $0.groups, finder: finder) }
+        .onAppear { if startHidden { hidden = true } }
+        .task(id: "\(hidden)-\(library.hiddenUnlocked)-\(library.items.count)") {
+            if hidden && !library.hiddenUnlocked { return }
+            let scope = hidden
+            await (scope ? hiddenFinder : finder).analyze(library.items.filter { $0.isHidden == scope })
+        }
+        .onChange(of: library.hiddenUnlocked) { _, unlocked in
+            if !unlocked && hidden { comparing = nil }
+        }
+        .fullScreenCover(item: $comparing) { CompareView(groups: $0.groups, finder: hidden ? hiddenFinder : finder) }
     }
 
     private func isOn(_ group: DupGroup) -> Bool {

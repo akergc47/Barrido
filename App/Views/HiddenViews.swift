@@ -89,6 +89,8 @@ struct HiddenKindBar: View {
 struct HiddenKindSheet: View {
     @EnvironmentObject private var library: Library
     @Environment(\.dismiss) private var dismiss
+    @StateObject private var finder = DuplicateFinder()
+    @State private var duplicates = false
 
     var body: some View {
         NavigationStack {
@@ -98,17 +100,23 @@ struct HiddenKindSheet: View {
                 } footer: {
                     Text("No aparecen en «Todo», así no se borran por accidente.")
                 }
+                Section {
+                    Button { duplicates = true } label: {
+                        Label("Duplicadas y parecidas ocultas", systemImage: "square.on.square")
+                            .font(.subheadline.weight(.bold))
+                    }
+                }
                 ForEach(MediaFilter.allCases.filter { $0 != .hidden }) { kind in
                     Button {
                         library.hiddenKind = kind
                         dismiss()
                     } label: {
-                        let list = library.pending(.hidden, within: kind)
+                        let list = library.shown(.hidden, within: kind)
                         HStack(spacing: 12) {
                             FilterIcon(filter: kind)
                             VStack(alignment: .leading) {
                                 Text(kind.label).font(.subheadline.weight(.bold))
-                                Text("\(list.count) por revisar · \(Fmt.size(library.bytes(list)))")
+                                Text("\(list.count) \(kind == .saved ? "protegidos" : "por revisar") · \(Fmt.size(library.bytes(list)))")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -121,6 +129,7 @@ struct HiddenKindSheet: View {
                     .foregroundStyle(.primary)
                 }
             }
+            .fullScreenCover(isPresented: $duplicates) { DuplicatesView(finder: finder, startHidden: true) }
             .navigationTitle("Filtrar ocultos")
             .navigationBarTitleDisplayMode(.inline)
         }

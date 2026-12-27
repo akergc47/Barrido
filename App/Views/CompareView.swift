@@ -52,14 +52,18 @@ struct CompareView: View {
                         .buttonStyle(PillButtonStyle(fill: blue))
                         .disabled(library.isProtected(b))
                         .opacity(library.isProtected(b) ? 0.4 : 1)
-                    Button("Ambas") { choose(dropA: false, dropB: false) }
-                        .font(.subheadline.weight(.bold))
-                        .frame(width: 84, height: 52)
-                        .background(Color.card, in: Capsule())
                     Button("Quedarme B") { choose(dropA: true, dropB: false) }
                         .buttonStyle(PillButtonStyle(fill: ink))
                         .disabled(library.isProtected(a))
                         .opacity(library.isProtected(a) ? 0.4 : 1)
+                }
+                HStack(spacing: 10) {
+                    Button("Guardar ambas") { choose(dropA: false, dropB: false) }
+                        .buttonStyle(PillButtonStyle(fill: .keep))
+                    Button("Eliminar ambas") { choose(dropA: true, dropB: true) }
+                        .buttonStyle(PillButtonStyle(fill: .drop))
+                        .disabled(library.isProtected(a) || library.isProtected(b))
+                        .opacity(library.isProtected(a) || library.isProtected(b) ? 0.4 : 1)
                 }
                 Text("Grupo \(index + 1) de \(groups.count)" + (rest.count > 1 ? " · quedan \(rest.count) por comparar" : ""))
                     .font(.footnote.weight(.semibold))
@@ -176,13 +180,17 @@ struct CompareView: View {
 
     private func choose(dropA: Bool, dropB: Bool) {
         guard let current = a, let other = rest.first else { return }
-        if dropB { library.mark([other], .drop) }
-        if dropA {
+        rest.removeFirst()
+        if dropA && dropB {
+            library.mark([current, other], .drop)
+            // Sigue la comparación con las que queden; una sola sin rival se conserva.
+            a = rest.isEmpty ? nil : rest.removeFirst()
+        } else if dropA {
             library.mark([current], .drop)
             a = other
+        } else {
+            library.mark([other], dropB ? .drop : .keep)
         }
-        if !dropA && !dropB { library.mark([other], .keep) }
-        rest.removeFirst()
         split = 0.5
         if rest.isEmpty {
             if let winner = a { library.mark([winner], .keep) }

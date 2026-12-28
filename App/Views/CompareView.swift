@@ -10,6 +10,9 @@ struct CompareView: View {
     @State private var index = 0
     /// Las que faltan por decidir del grupo; se ven de dos en dos.
     @State private var queue: [MediaItem] = []
+    /// Las elegidas en esta ronda; si quedan dos o más, vuelven a competir.
+    @State private var winners: [MediaItem] = []
+    @State private var round = 1
     @State private var split: Double = 0.5
     @State private var viewing: MediaItem?
 
@@ -83,7 +86,7 @@ struct CompareView: View {
     }
 
     private var position: some View {
-        Text("Grupo \(index + 1) de \(groups.count)" + (queue.count > 2 ? " · faltan \(queue.count) fotos" : ""))
+        Text("Grupo \(index + 1) de \(groups.count)" + (round > 1 ? " · ronda de ganadoras" : "") + (queue.count > 2 ? " · faltan \(queue.count)" : ""))
             .font(.footnote.weight(.semibold))
             .foregroundStyle(.secondary)
     }
@@ -212,6 +215,8 @@ struct CompareView: View {
             return
         }
         queue = groups[index].items
+        winners = []
+        round = 1
         split = 0.5
     }
 
@@ -219,16 +224,29 @@ struct CompareView: View {
         guard queue.count > 1 else { return }
         library.mark([queue[0]], dropA ? .drop : .keep)
         library.mark([queue[1]], dropB ? .drop : .keep)
+        // Solo compite la que ganó a otra; «Guardar ambas» las deja fuera.
+        if dropA != dropB { winners.append(dropA ? queue[1] : queue[0]) }
         queue.removeFirst(2)
         split = 0.5
-        if queue.isEmpty { finishGroup() }
+        if queue.isEmpty { finishRound() }
     }
 
     private func chooseLast(drop: Bool) {
         guard let last = queue.first else { return }
         library.mark([last], drop ? .drop : .keep)
+        if !drop { winners.append(last) }
         queue = []
-        finishGroup()
+        finishRound()
+    }
+
+    private func finishRound() {
+        if winners.count > 1 {
+            queue = winners
+            winners = []
+            round += 1
+        } else {
+            finishGroup()
+        }
     }
 
     private func finishGroup() {

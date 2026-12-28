@@ -32,7 +32,8 @@ struct CompareView: View {
                 Text("Comparar").font(.title2.weight(.heavy))
                 Spacer()
                 if groups.indices.contains(index) {
-                    Text(groups[index].exact ? "Idénticas" : "Parecidas")
+                    Text(groups[index].items[0].isVideo ? (groups[index].exact ? "Idénticos" : "Parecidos")
+                         : (groups[index].exact ? "Idénticas" : "Parecidas"))
                         .font(.footnote.weight(.bold))
                         .padding(.horizontal, 12)
                         .padding(.vertical, 7)
@@ -46,6 +47,10 @@ struct CompareView: View {
                 Slider(value: $split, in: 0...1)
                     .tint(blue)
                     .accessibilityLabel("Mover la línea para comparar")
+                if a.isVideo {
+                    Text("Toca A o B para reproducir cada video.")
+                        .font(.footnote.weight(.semibold))
+                }
                 details(a, b)
                 HStack {
                     protectButton("A", a)
@@ -134,9 +139,9 @@ struct CompareView: View {
                     .frame(width: 3)
                     .offset(x: width * split - 1.5)
                 HStack {
-                    tag("A", blue) { viewing = a }
+                    tag("A", blue, video: a.isVideo) { viewing = a }
                     Spacer()
-                    tag("B", ink) { viewing = b }
+                    tag("B", ink, video: b.isVideo) { viewing = b }
                 }
                 .padding(10)
             }
@@ -154,9 +159,9 @@ struct CompareView: View {
     }
 
     /// Toca la letra para ver esa foto en grande.
-    private func tag(_ letter: String, _ color: Color, action: @escaping () -> Void) -> some View {
+    private func tag(_ letter: String, _ color: Color, video: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Label(letter, systemImage: "arrow.up.left.and.arrow.down.right")
+            Label(letter, systemImage: video ? "play.fill" : "arrow.up.left.and.arrow.down.right")
                 .font(.footnote.weight(.heavy))
                 .foregroundStyle(.white)
                 .padding(.horizontal, 12)
@@ -179,7 +184,11 @@ struct CompareView: View {
         return VStack(spacing: 6) {
             line(Fmt.size(a.bytes), "Peso", Fmt.size(b.bytes))
             line("\(a.asset.pixelWidth)×\(a.asset.pixelHeight)", "Tamaño", "\(b.asset.pixelWidth)×\(b.asset.pixelHeight)")
-            line(focus(sa, sb), "Enfoque", focus(sb, sa))
+            if a.isVideo {
+                line(Fmt.clock(a.asset.duration), "Duración", Fmt.clock(b.asset.duration))
+            } else {
+                line(focus(sa, sb), "Enfoque", focus(sb, sa))
+            }
             line(time(a), "Fecha", time(b))
         }
         .padding(14)

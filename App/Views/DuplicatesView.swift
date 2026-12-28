@@ -59,7 +59,7 @@ struct DuplicatesView: View {
                 LockedHiddenView().padding(.horizontal, 20)
             } else if active.analyzing {
                 Spacer()
-                ProgressView("Buscando parecidas…", value: active.progress)
+                ProgressView("Buscando parecidos…", value: active.progress)
                     .padding(30)
                 Text("La primera vez tarda más. Deja la app abierta.")
                     .font(.footnote)
@@ -67,7 +67,7 @@ struct DuplicatesView: View {
                 Spacer()
             } else if groups.isEmpty {
                 ContentUnavailableView("Sin duplicadas", systemImage: "checkmark.circle",
-                                       description: Text("No encontré fotos repetidas ni muy parecidas."))
+                                       description: Text("No encontré fotos ni videos repetidos o muy parecidos."))
             } else {
                 ScrollView {
                     LazyVStack(spacing: 0) {
@@ -174,7 +174,7 @@ struct DuplicatesView: View {
     }
 
     private func detail(_ group: DupGroup) -> String {
-        let kind = group.exact ? (group.items[0].isVideo ? "idénticos" : "idénticas") : "parecidas"
+        let kind = group.items[0].isVideo ? (group.exact ? "idénticos" : "parecidos") : (group.exact ? "idénticas" : "parecidas")
         let action: String
         if group.extras.isEmpty { action = "favoritas" }
         else if isOn(group) { action = "quito \(group.extras.count)" }

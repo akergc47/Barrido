@@ -1,6 +1,7 @@
 import SwiftUI
 import Photos
 import Vision
+import AVFoundation
 
 /// Grupo encontrado al analizar, todavía sin mirar las decisiones de la persona.
 struct RawGroup: Sendable {
@@ -26,6 +27,12 @@ struct PhotoPrint: Codable {
     var sharp: Float
     var gray: Data
     var feature: Data
+}
+
+/// Huellas de varios momentos de un video.
+struct VideoPrint: Codable {
+    var modified: Double
+    var frames: [Data]
 }
 
 @MainActor
@@ -161,19 +168,132 @@ final class DuplicateFinder: ObservableObject {
             found.append((first.asset.creationDate ?? .distantPast, group))
         }
 
-        // Videos idénticos: misma duración, medidas y peso.
-        var videos: [String: [MediaItem]] = [:]
-        for item in items where item.isVideo && item.bytes > 0 {
-            let key = "\(Int(item.asset.duration * 10))-\(item.asset.pixelWidth)x\(item.asset.pixelHeight)-\(item.bytes)"
-            videos[key, default: []].append(item)
-        }
-        for list in videos.values where list.count > 1 {
-            found.append((list[0].asset.creationDate ?? .distantPast,
-                          RawGroup(ids: list.map(\.id), exact: true, sure: true)))
-        }
+        found += videoGroups(items.filter(\.isVideo)) { progress($0) }
 
         let groups = found.sorted { $0.0 > $1.0 }.map(\.1)
         return (groups, prints.mapValues(\.sharp))
+    }
+
+    /// Videos iguales o parecidos: copias recomprimidas y tomas de lo mismo.
+    nonisolated static func videoGroups(_ items: [MediaItem], progress: (Double) -> Void)
+        -> [(Date, RawGroup)] {
+        let url = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("videoprints.plist")
+        var cache = (try? PropertyListDecoder().decode([String: VideoPrint].self, from: Data(contentsOf: url))) ?? [:]
+        let encoder = PropertyListEncoder()
+        encoder.outputFormat = .binary
+
+        let videos = items.sorted { $0.asset.duration < $1.asset.duration }
+        var prints: [String: [Data]] = [:]
+        for (index, item) in videos.enumerated() {
+            progress(Double(index) / Double(max(1, videos.count)))
+            let modified = item.asset.modificationDate?.timeIntervalSince1970 ?? 0
+            if let saved = cache[item.id], saved.modified == modified {
+                prints[item.id] = saved.frames
+            } else {
+                autoreleasepool {
+                    if let frames = videoFrames(item.asset) {
+                        prints[item.id] = frames
+                        cache[item.id] = VideoPrint(modified: modified, frames: frames)
+                    }
+                }
+                if index % 20 == 19 { try? encoder.encode(cache).write(to: url) }
+            }
+        }
+        try? encoder.encode(cache).write(to: url)
+
+        var parent = Array(0..<videos.count)
+        func root(_ i: Int) -> Int {
+            var i = i
+            while parent[i] != i { parent[i] = parent[parent[i]]; i = parent[i] }
+            return i
+        }
+        func key(_ item: MediaItem) -> String {
+            "\(Int(item.asset.duration * 10))-\(item.asset.pixelWidth)x\(item.asset.pixelHeight)-\(item.bytes)"
+        }
+        // Idénticos: misma duración, medidas y peso (no hace falta leer el video).
+        var twins: [String: Int] = [:]
+        for (i, item) in videos.enumerated() where item.bytes > 0 {
+            if let other = twins[key(item)] { parent[root(i)] = root(other) }
+            else { twins[key(item)] = i }
+        }
+        // Parecidos: duran casi lo mismo, o se grabaron con pocos minutos de diferencia.
+        let byDate = videos.indices.sorted {
+            (videos[$0].asset.creationDate ?? .distantPast) < (videos[$1].asset.creationDate ?? .distantPast)
+        }
+        func compare(_ i: Int, _ j: Int, limit: Float) {
+            guard root(i) != root(j),
+                  let a = prints[videos[i].id], let b = prints[videos[j].id],
+                  a.count == b.count, !a.isEmpty else { return }
+            // Primero el cuadro de en medio, para descartar rápido.
+            let middle = a.count / 2
+            guard distance(a[middle], b[middle]) < 0.6 else { return }
+            let all = zip(a, b).map { distance($0, $1) }
+            if all.reduce(0, +) / Float(all.count) < limit { parent[root(j)] = root(i) }
+        }
+        func shape(_ item: MediaItem) -> Double {
+            Double(item.asset.pixelWidth) / Double(max(1, item.asset.pixelHeight))
+        }
+        for i in videos.indices {
+            let duration = videos[i].asset.duration
+            var j = i + 1
+            while j < videos.count, videos[j].asset.duration - duration <= max(1, duration * 0.03) {
+                if abs(shape(videos[i]) - shape(videos[j])) < 0.03 { compare(i, j, limit: 0.4) }
+                j += 1
+            }
+        }
+        for (n, i) in byDate.enumerated() {
+            guard let date = videos[i].asset.creationDate else { continue }
+            for j in byDate.dropFirst(n + 1).prefix(6) {
+                guard let other = videos[j].asset.creationDate, other.timeIntervalSince(date) <= 180 else { break }
+                compare(i, j, limit: 0.45)
+            }
+        }
+
+        var members: [Int: [MediaItem]] = [:]
+        for i in videos.indices { members[root(i), default: []].append(videos[i]) }
+        return members.values.filter { $0.count > 1 }.map { list in
+            let exact = Set(list.map(key)).count == 1
+            // Los parecidos nunca vienen marcados: se revisan a mano.
+            return (list[0].asset.creationDate ?? .distantPast,
+                    RawGroup(ids: list.map(\.id), exact: exact, sure: exact))
+        }
+    }
+
+    /// Cinco cuadros repartidos a lo largo del video. Los que solo están en iCloud se omiten.
+    nonisolated static func videoFrames(_ asset: PHAsset) -> [Data]? {
+        let options = PHVideoRequestOptions()
+        options.isNetworkAccessAllowed = false
+        let wait = DispatchSemaphore(value: 0)
+        var video: AVAsset?
+        PHImageManager.default().requestAVAsset(forVideo: asset, options: options) { result, _, _ in
+            video = result
+            wait.signal()
+        }
+        guard wait.wait(timeout: .now() + 10) == .success, let video else { return nil }
+
+        let generator = AVAssetImageGenerator(asset: video)
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: 360, height: 360)
+        let slack = CMTime(seconds: 0.2, preferredTimescale: 600)
+        generator.requestedTimeToleranceBefore = slack
+        generator.requestedTimeToleranceAfter = slack
+
+        var frames: [Data] = []
+        for fraction in [0.1, 0.3, 0.5, 0.7, 0.9] {
+            let time = CMTime(seconds: asset.duration * fraction, preferredTimescale: 600)
+            guard let image = try? generator.copyCGImage(at: time, actualTime: nil),
+                  let feature = featurePrint(image) else { return nil }
+            frames.append(feature)
+        }
+        return frames
+    }
+
+    nonisolated static func featurePrint(_ image: CGImage) -> Data? {
+        let request = VNGenerateImageFeaturePrintRequest()
+        request.revision = VNGenerateImageFeaturePrintRequestRevision2
+        try? VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+        return request.results?.first?.data
     }
 
     nonisolated static func same(_ a: MediaItem, _ b: MediaItem, _ prints: [String: PhotoPrint]) -> Bool {
@@ -219,10 +339,7 @@ final class DuplicateFinder: ObservableObject {
         }
         guard let image else { return nil }
 
-        let request = VNGenerateImageFeaturePrintRequest()
-        request.revision = VNGenerateImageFeaturePrintRequestRevision2
-        try? VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
-        guard let feature = request.results?.first?.data,
+        guard let feature = featurePrint(image),
               let small = gray(image, 9, 8),
               let medium = gray(image, 32, 32),
               let large = gray(image, 256, 256) else { return nil }

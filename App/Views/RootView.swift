@@ -1,8 +1,11 @@
 import SwiftUI
+import Photos
 
 struct RootView: View {
     @EnvironmentObject private var library: Library
     @Environment(\.scenePhase) private var scenePhase
+    /// Sin permiso de Fotos decidido todavía: es la primera vez que se abre.
+    @State private var isNewInstall = PHPhotoLibrary.authorizationStatus(for: .readWrite) == .notDetermined
 
     var body: some View {
         Group {
@@ -12,6 +15,9 @@ struct RootView: View {
                 PermissionView()
             }
         }
+        .background(WhatsNewPresenter(ready: library.authorized && library.celebration == nil,
+                                      isNewInstall: isNewInstall,
+                                      tint: library.accent.color))
         .tint(library.accent.color)
         .preferredColorScheme(library.appearance.scheme)
         .task { await library.reload() }

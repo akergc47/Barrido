@@ -33,7 +33,9 @@ struct DoneView: View {
                 .padding(18)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Color.orange.opacity(0.18), in: RoundedRectangle(cornerRadius: 24))
-                Spacer()
+                ScrollView {
+                    SessionSummaryBlock(title: "Resumen de la sesión")
+                }
                 Button("Seguir barriendo") {
                     library.tab = .swipe
                     dismiss()

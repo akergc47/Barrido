@@ -12,6 +12,7 @@ struct BrowseView: View {
             .filter { library.decisions[$0.id] != .drop && !library.isLocked($0) }
             .sorted { $0.bytes > $1.bytes }
         let chosen = list.filter { selected.contains($0.id) }
+        let hiddenMode = library.batch == nil && library.filter == .hidden
 
         VStack(spacing: 12) {
             HStack {
@@ -24,15 +25,16 @@ struct BrowseView: View {
                 .frame(minHeight: 44)
             }
             FilterBar(picking: $picking)
-            if library.filter == .hidden && library.hiddenUnlocked {
+            if hiddenMode && library.hiddenUnlocked {
                 HiddenKindBar()
             }
+            FilterOptionsBar()
             Text("Desliza el dedo de lado para seleccionar varias. Mantén presionado para ver una.")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
-            if library.filter == .hidden && !library.hiddenUnlocked {
+            if hiddenMode && !library.hiddenUnlocked {
                 LockedHiddenView()
-            } else if library.filter == .hidden && !library.loading && library.matching(.hidden).isEmpty {
+            } else if hiddenMode && !library.loading && library.matching(.hidden).isEmpty {
                 NoHiddenView()
             } else {
             ScrollView {
@@ -83,6 +85,7 @@ struct BrowseView: View {
         .background(Color.screen)
         .onChange(of: library.filter) { _, _ in selected = [] }
         .onChange(of: library.hiddenKind) { _, _ in selected = [] }
+        .onChange(of: library.batch?.id) { _, _ in selected = [] }
         .onChange(of: library.protectFavorites) { _, _ in selected = [] }
         .onChange(of: library.hiddenUnlocked) { _, _ in selected = [] }
         .sheet(isPresented: $picking) { FilterSheet() }

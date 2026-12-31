@@ -20,6 +20,15 @@ enum WhatsNew {
             WhatsNewItem(symbol: "square.split.2x1", title: "Comparar mejorado", detail: "Las fotos ganadoras compiten hasta quedar una, y puedes eliminar ambas."),
             WhatsNewItem(symbol: "lock.shield.fill", title: "Proteger varios", detail: "Protege varios archivos a la vez para no borrarlos por accidente."),
             WhatsNewItem(symbol: "sparkles", title: "Pantalla de novedades", detail: "Después de cada actualización verás aquí lo que cambió.")
+        ]),
+        WhatsNewRelease(id: 2, items: [
+            WhatsNewItem(symbol: "video.badge.waveform", title: "Videos pesados", detail: "Lista del más pesado al más ligero. Bórralos o comprímelos para que ocupen menos."),
+            WhatsNewItem(symbol: "clock.arrow.circlepath", title: "Capturas viejas", detail: "Barre solo capturas de más de 30 días, 6 meses o un año."),
+            WhatsNewItem(symbol: "camera.aperture", title: "Borrosas u oscuras", detail: "Encuentra fotos movidas, muy oscuras o tomadas sin querer, en un lote aparte."),
+            WhatsNewItem(symbol: "square.stack.3d.down.right.fill", title: "Ráfagas y Live Photos", detail: "Quédate con la mejor toma de cada ráfaga y convierte Live Photos en foto fija."),
+            WhatsNewItem(symbol: "calendar", title: "Por mes o por lugar", detail: "Barre «Diciembre 2023» o un viaje como un lote listo para deslizar."),
+            WhatsNewItem(symbol: "arrow.uturn.backward", title: "Deshacer y revisión final", detail: "Deshaz el último deslizado al instante y repasa todo antes de mandarlo a Eliminados."),
+            WhatsNewItem(symbol: "flame.fill", title: "Metas y racha", detail: "Lleva la cuenta de lo liberado, tu racha diaria y un resumen de cada sesión.")
         ])
     ]
 

@@ -3,25 +3,35 @@ import SwiftUI
 struct SwipeView: View {
     @EnvironmentObject private var library: Library
     @State private var picking = false
+    @State private var summary = false
 
     var body: some View {
         let deck = library.currentPending
+        let hiddenMode = library.batch == nil && library.filter == .hidden
         VStack(spacing: 12) {
             HStack {
                 Text("Deslizar").font(.title2.weight(.heavy))
                 Spacer()
                 counter("\(library.trash.count) por borrar", .drop)
                 counter("\(library.keptCount) guardados", .keep)
+                Button { summary = true } label: {
+                    Image(systemName: "chart.bar.fill")
+                        .font(.footnote.weight(.heavy))
+                        .frame(width: 36, height: 36)
+                        .background(Color.card, in: Circle())
+                }
+                .accessibilityLabel("Resumen de la sesión")
             }
             FilterBar(picking: $picking)
-            if library.filter == .hidden && library.hiddenUnlocked {
+            if hiddenMode && library.hiddenUnlocked {
                 HiddenKindBar()
             }
-            if library.filter == .hidden && !library.hiddenUnlocked {
+            FilterOptionsBar()
+            if hiddenMode && !library.hiddenUnlocked {
                 LockedHiddenView()
-            } else if library.filter == .hidden && !library.loading && library.matching(.hidden).isEmpty {
+            } else if hiddenMode && !library.loading && library.matching(.hidden).isEmpty {
                 NoHiddenView()
-            } else if library.filter == .saved || (library.filter == .hidden && library.hiddenKind == .saved) {
+            } else if library.batch == nil && library.activeKind == .saved {
                 Spacer()
                 ContentUnavailableView("Protegidos", systemImage: "lock.shield.fill",
                                        description: Text("No se barren. Velos o quítales la protección en Explorar."))
@@ -42,7 +52,24 @@ struct SwipeView: View {
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
         .background(Color.screen)
+        .overlay(alignment: .bottom) {
+            if let action = library.lastAction {
+                UndoToast(action: action)
+                    .padding(.horizontal, 24)
+                    .padding(.bottom, 96)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .task(id: action.id) {
+                        try? await Task.sleep(nanoseconds: 3_000_000_000)
+                        withAnimation(.snappy) {
+                            if library.lastAction?.id == action.id { library.lastAction = nil }
+                        }
+                    }
+            }
+        }
+        .animation(.snappy, value: library.lastAction?.id)
+        .onDisappear { library.lastAction = nil }
         .sheet(isPresented: $picking) { FilterSheet() }
+        .sheet(isPresented: $summary) { SessionSheet() }
     }
 
     private func counter(_ text: String, _ color: Color) -> some View {
@@ -55,23 +82,36 @@ struct SwipeView: View {
     }
 
     private var finished: some View {
-        VStack(spacing: 14) {
-            Spacer()
-            Image(systemName: "checkmark.circle.fill")
-                .font(.system(size: 90))
-                .foregroundStyle(Color.keep)
-            Text("Ya revisaste todo").font(.title.weight(.heavy))
-            Text("No queda nada por decidir en «\(library.currentLabel)».")
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-            Button("Volver a revisar «\(library.currentLabel)»") {
-                library.clear(library.currentMatching)
-            }
-            .buttonStyle(PillButtonStyle(fill: library.accent.color))
-            Button("Reiniciar todo el historial") { library.resetHistory() }
+        ScrollView {
+            VStack(spacing: 14) {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 70))
+                    .foregroundStyle(Color.keep)
+                    .padding(.top, 10)
+                Text("Ya revisaste todo").font(.title.weight(.heavy))
+                Text("No queda nada por decidir en «\(library.currentLabel)».")
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                if !library.session.isEmpty {
+                    SessionSummaryBlock(title: "Resumen de la sesión")
+                }
+                if !library.trash.isEmpty {
+                    Button("Revisar y borrar \(library.trash.count)") { library.tab = .review }
+                        .buttonStyle(PillButtonStyle(fill: .drop))
+                }
+                if library.batch != nil {
+                    Button("Salir de «\(library.currentLabel)»") { library.batch = nil }
+                        .buttonStyle(PillButtonStyle(fill: library.accent.color))
+                }
+                Button("Volver a revisar «\(library.currentLabel)»") {
+                    library.clear(library.currentMatching)
+                }
                 .font(.subheadline.weight(.bold))
                 .frame(minHeight: 44)
-            Spacer()
+                Button("Reiniciar todo el historial") { library.resetHistory() }
+                    .font(.subheadline.weight(.bold))
+                    .frame(minHeight: 44)
+            }
         }
     }
 }
@@ -129,7 +169,7 @@ struct SwipeCard: View {
             }
             VStack {
                 HStack {
-                    Text(item.kind)
+                    Text(tag)
                         .font(.caption.weight(.bold))
                         .padding(.horizontal, 12)
                         .padding(.vertical, 7)
@@ -175,6 +215,14 @@ struct SwipeCard: View {
         .sensoryFeedback(.impact, trigger: leaving)
     }
 
+    private var tag: String {
+        if let issue = library.issue(item), library.batch == nil, library.activeKind == .blurry {
+            return "\(issue.label) · \(item.kind)"
+        }
+        if item.asset.representsBurst { return "Ráfaga · \(item.kind)" }
+        return item.kind
+    }
+
     private func send(_ decision: Decision) {
         guard !leaving else { return }
         leaving = true
@@ -212,8 +260,38 @@ struct FilterBar: View {
     @Binding var picking: Bool
 
     var body: some View {
+        if let batch = library.batch {
+            let list = library.currentPending
+            HStack(spacing: 12) {
+                Image(systemName: batch.symbol)
+                    .foregroundStyle(.white)
+                    .frame(width: 38, height: 38)
+                    .background(Color(hex: 0x0F766E), in: RoundedRectangle(cornerRadius: 12))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(batch.title).font(.subheadline.weight(.heavy)).lineLimit(1)
+                    Text("\(list.count) por revisar · \(Fmt.size(library.bytes(list)))")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button { library.batch = nil } label: {
+                    Label("Salir", systemImage: "xmark")
+                        .font(.footnote.weight(.bold))
+                        .foregroundStyle(library.accent.color)
+                        .frame(minHeight: 44)
+                }
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 58)
+            .background(Color.card, in: RoundedRectangle(cornerRadius: 20))
+        } else {
+            filterButton
+        }
+    }
+
+    private var filterButton: some View {
         let list = library.shown(library.filter, within: library.hiddenKind)
-        Button { picking = true } label: {
+        return Button { picking = true } label: {
             HStack(spacing: 12) {
                 FilterIcon(filter: library.filter)
                 VStack(alignment: .leading, spacing: 1) {
@@ -259,6 +337,7 @@ struct FilterSheet: View {
             List(MediaFilter.allCases) { filter in
                 Button {
                     library.filter = filter
+                    library.batch = nil
                     dismiss()
                 } label: {
                     let list = library.shown(filter)

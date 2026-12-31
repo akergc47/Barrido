@@ -33,6 +33,21 @@ struct SettingsView: View {
                 Section("Barrido") {
                     Toggle("Reproducir videos solos", isOn: $library.autoplay)
                     Toggle("Salvar favoritos en «Todo»", isOn: $library.protectFavorites)
+                    Picker("Capturas viejas", selection: $library.screenshotAgeRaw) {
+                        ForEach(ScreenshotAge.allCases) { Text($0.label).tag($0.rawValue) }
+                    }
+                    Picker("Fotos borrosas", selection: $library.sensitivityRaw) {
+                        ForEach(Sensitivity.allCases) { Text($0.label).tag($0.rawValue) }
+                    }
+                }
+                Section {
+                    Picker("Meta mensual", selection: $library.goalGB) {
+                        ForEach(GoalsView.choices, id: \.self) { Text("\($0) GB").tag($0) }
+                    }
+                    LabeledContent("Racha", value: "\(library.stats.streak) días · mejor \(library.stats.bestStreak)")
+                    LabeledContent("Liberado en total", value: Fmt.size(library.stats.totalBytes))
+                } header: {
+                    Text("Metas")
                 }
                 Section {
                     Button("Reiniciar historial", role: .destructive) { confirming = true }

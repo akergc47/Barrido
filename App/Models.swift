@@ -34,7 +34,7 @@ enum Decision: String, Codable {
 }
 
 enum MediaFilter: String, CaseIterable, Identifiable {
-    case all, heavy, heavyPhotos, videos, screenshots, photos, images, edited, favorites, live, saved, hidden
+    case all, heavy, heavyPhotos, blurry, oldScreenshots, videos, screenshots, photos, images, edited, favorites, live, saved, hidden
 
     var id: String { rawValue }
 
@@ -43,6 +43,8 @@ enum MediaFilter: String, CaseIterable, Identifiable {
         case .all: return "Todo"
         case .heavy: return "Videos pesados"
         case .heavyPhotos: return "Fotos pesadas"
+        case .blurry: return "Borrosas u oscuras"
+        case .oldScreenshots: return "Capturas viejas"
         case .saved: return "Protegidos"
         case .videos: return "Videos"
         case .screenshots: return "Capturas"
@@ -60,6 +62,8 @@ enum MediaFilter: String, CaseIterable, Identifiable {
         case .all: return "square.grid.2x2.fill"
         case .heavy: return "video.fill"
         case .heavyPhotos: return "photo.badge.exclamationmark"
+        case .blurry: return "camera.aperture"
+        case .oldScreenshots: return "clock.arrow.circlepath"
         case .saved: return "lock.shield.fill"
         case .videos: return "play.rectangle.fill"
         case .screenshots: return "camera.viewfinder"
@@ -77,6 +81,8 @@ enum MediaFilter: String, CaseIterable, Identifiable {
         case .all: return (0x6D48F0, 0x3B22A8)
         case .heavy: return (0xC0266F, 0x7C1650)
         case .heavyPhotos: return (0x9A3412, 0x5C1D09)
+        case .blurry: return (0x4D5B2A, 0x2B3414)
+        case .oldScreenshots: return (0xB45309, 0x6B2F05)
         case .saved: return (0x0E5C36, 0x07301C)
         case .videos: return (0x1D4ED8, 0x152E7A)
         case .screenshots: return (0xC2410C, 0x7C2408)
@@ -93,7 +99,7 @@ enum MediaFilter: String, CaseIterable, Identifiable {
     func matchesKind(_ item: MediaItem, protectFavorites: Bool) -> Bool {
         switch self {
         case .hidden: return true
-        case .saved: return false  // Lo decide la biblioteca, que sabe qué está protegido.
+        case .saved, .blurry, .oldScreenshots: return false  // Lo decide la biblioteca.
         case .heavyPhotos: return !item.isVideo && item.bytes >= 5_000_000
         case .all: return !(protectFavorites && item.asset.isFavorite)
         case .heavy: return item.isVideo && item.bytes >= 100_000_000
@@ -104,6 +110,39 @@ enum MediaFilter: String, CaseIterable, Identifiable {
         case .edited: return item.edited
         case .favorites: return item.asset.isFavorite
         case .live: return item.isLive
+        }
+    }
+}
+
+/// Antigüedad mínima de las capturas para el filtro «Capturas viejas».
+enum ScreenshotAge: Int, CaseIterable, Identifiable {
+    case month = 30, halfYear = 182, year = 365
+    var id: Int { rawValue }
+    var label: String {
+        switch self {
+        case .month: return "Más de 30 días"
+        case .halfYear: return "Más de 6 meses"
+        case .year: return "Más de un año"
+        }
+    }
+    var short: String {
+        switch self {
+        case .month: return "30 días"
+        case .halfYear: return "6 meses"
+        case .year: return "1 año"
+        }
+    }
+}
+
+/// Qué tan exigente es la búsqueda de fotos borrosas, oscuras o accidentales.
+enum Sensitivity: Int, CaseIterable, Identifiable {
+    case strict, normal, wide
+    var id: Int { rawValue }
+    var label: String {
+        switch self {
+        case .strict: return "Solo obvias"
+        case .normal: return "Normal"
+        case .wide: return "Amplia"
         }
     }
 }

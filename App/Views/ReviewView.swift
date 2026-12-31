@@ -4,6 +4,7 @@ struct ReviewView: View {
     @EnvironmentObject private var library: Library
     @State private var viewing: MediaItem?
     @State private var selected: Set<String> = []
+    @State private var finalReview = false
 
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: 3)
 
@@ -57,10 +58,8 @@ struct ReviewView: View {
                     .modifier(DragSelecting(list: trash, selected: $selected, spacing: 8))
                 }
                 if chosen.isEmpty {
-                    Button("Borrar \(trash.count) de una sola vez") {
-                        Task { await library.deleteTrash() }
-                    }
-                    .buttonStyle(PillButtonStyle(fill: .drop))
+                    Button("Revisar y borrar \(trash.count)") { finalReview = true }
+                        .buttonStyle(PillButtonStyle(fill: .drop))
                 } else {
                     HStack(spacing: 10) {
                         Button("Rescatar \(chosen.count)") {
@@ -82,5 +81,6 @@ struct ReviewView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Color.screen)
         .fullScreenCover(item: $viewing) { FullScreenView(item: $0) }
+        .fullScreenCover(isPresented: $finalReview) { FinalReviewView() }
     }
 }

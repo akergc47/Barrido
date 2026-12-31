@@ -6,6 +6,7 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     /// Sin permiso de Fotos decidido todavía: es la primera vez que se abre.
     @State private var isNewInstall = PHPhotoLibrary.authorizationStatus(for: .readWrite) == .notDetermined
+    @State private var backgroundAt: Date?
 
     var body: some View {
         Group {
@@ -22,8 +23,13 @@ struct RootView: View {
         .preferredColorScheme(library.appearance.scheme)
         .task { await library.reload() }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { Task { await library.reload() } }
+            if phase == .active {
+                library.startSessionIfIdle(since: backgroundAt)
+                backgroundAt = nil
+                Task { await library.reload() }
+            }
             if phase == .background {
+                backgroundAt = Date()
                 library.hiddenUnlocked = false
                 library.hiddenKind = .all
             }

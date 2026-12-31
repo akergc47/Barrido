@@ -5,6 +5,12 @@ struct HomeView: View {
     @State private var current: MediaFilter? = .all
     @StateObject private var finder = DuplicateFinder()
     @State private var showingDuplicates = false
+    @State private var tool: Tool?
+
+    enum Tool: String, Identifiable {
+        case videos, bursts, live, batches
+        var id: String { rawValue }
+    }
 
     private var focus: MediaFilter { current ?? .all }
 
@@ -21,13 +27,47 @@ struct HomeView: View {
                 } else {
                     carousel
                     panel
+                    GoalsCard()
                     duplicatesRow
+                    tools
                 }
             }
             .padding(20)
         }
         .background(Color.screen)
         .fullScreenCover(isPresented: $showingDuplicates) { DuplicatesView(finder: finder) }
+        .fullScreenCover(item: $tool) { tool in
+            switch tool {
+            case .videos: HeavyVideosView()
+            case .bursts: BurstsView()
+            case .live: LivePhotosView()
+            case .batches: BatchesView()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var tools: some View {
+        let visible = library.items.filter { !$0.isHidden && library.decisions[$0.id] != .drop }
+        let videos = visible.filter(\.isVideo)
+        let lives = visible.filter(\.isLive)
+        let bursts = library.openBursts
+        ToolRow(symbol: "video.badge.waveform", color: Color(hex: 0xC0266F), title: "Videos pesados",
+                detail: videos.isEmpty ? "Sin videos" : "\(videos.count) videos · \(Fmt.size(library.bytes(videos))) · borra o comprime") {
+            tool = .videos
+        }
+        ToolRow(symbol: "square.stack.3d.down.right.fill", color: Color(hex: 0x1D4ED8), title: "Ráfagas",
+                detail: bursts.isEmpty ? "No hay ráfagas por revisar" : "\(bursts.count) ráfagas · quédate con la mejor toma") {
+            tool = .bursts
+        }
+        ToolRow(symbol: "livephoto", color: Color(hex: 0xB0361B), title: "Live Photos a foto fija",
+                detail: lives.isEmpty ? "No hay Live Photos" : "\(lives.count) Live Photos · quita el video y ahorra espacio") {
+            tool = .live
+        }
+        ToolRow(symbol: "calendar", color: Color(hex: 0x0F766E), title: "Por mes o por lugar",
+                detail: "Barre «Diciembre 2023» o un viaje como un lote") {
+            tool = .batches
+        }
     }
 
     private var duplicatesRow: some View {
@@ -124,6 +164,7 @@ struct HomeView: View {
 
     private func open(_ tab: Library.Tab) {
         library.filter = focus
+        library.batch = nil
         library.tab = focus == .saved ? .browse : tab
     }
 }

@@ -52,6 +52,8 @@ final class Library: ObservableObject {
     @AppStorage("screenshotAge") var screenshotAgeRaw = ScreenshotAge.month.rawValue
     @AppStorage("sensitivity") var sensitivityRaw = Sensitivity.normal.rawValue
     @AppStorage("goalGB") var goalGB = 5
+    @AppStorage("sortOrder") var sortRaw = SortOrder.auto.rawValue
+    @AppStorage("hiddenSortOrder") var hiddenSortRaw = SortOrder.auto.rawValue
 
     var screenshotAge: ScreenshotAge { ScreenshotAge(rawValue: screenshotAgeRaw) ?? .month }
     var sensitivity: Sensitivity { Sensitivity(rawValue: sensitivityRaw) ?? .normal }
@@ -332,6 +334,76 @@ final class Library: ObservableObject {
         return saved ? matching(filter, within: kind) : pending(filter, within: kind)
     }
 
+    // MARK: - Orden
+
+    func sortOrder(hidden: Bool) -> SortOrder {
+        SortOrder(rawValue: hidden ? hiddenSortRaw : sortRaw) ?? .auto
+    }
+
+    func setSort(_ order: SortOrder, hidden: Bool) {
+        if hidden { hiddenSortRaw = order.rawValue } else { sortRaw = order.rawValue }
+    }
+
+    var currentSort: SortOrder { sortOrder(hidden: hiddenScope) }
+
+    /// Ordena con el orden de lo que se está viendo. En «Recomendado», Deslizar va de lo nuevo a lo viejo
+    /// y Explorar de lo pesado a lo ligero, como siempre.
+    func sorted(_ list: [MediaItem], browse: Bool) -> [MediaItem] {
+        Library.sort(list, by: currentSort, browse: browse)
+    }
+
+    nonisolated static func sort(_ list: [MediaItem], by order: SortOrder, browse: Bool) -> [MediaItem] {
+        func date(_ item: MediaItem) -> Date { item.asset.creationDate ?? .distantPast }
+        func newer(_ a: MediaItem, _ b: MediaItem) -> Bool { date(a) > date(b) }
+        switch order {
+        case .auto:
+            return browse ? list.sorted { $0.bytes > $1.bytes } : list.sorted(by: newer)
+        case .newest: return list.sorted(by: newer)
+        case .oldest: return list.sorted { date($0) < date($1) }
+        case .largest: return list.sorted { $0.bytes > $1.bytes }
+        case .smallest: return list.sorted { $0.bytes < $1.bytes }
+        case .longest:
+            return list.sorted { a, b in
+                if a.isVideo != b.isVideo { return a.isVideo }
+                if a.isVideo { return a.asset.duration > b.asset.duration }
+                return a.bytes > b.bytes
+            }
+        case .kind:
+            func rank(_ item: MediaItem) -> Int {
+                if item.isVideo { return 0 }
+                if item.isLive { return 1 }
+                if item.isScreenshot { return 4 }
+                if item.isImage { return 3 }
+                return 2
+            }
+            let ranks = Dictionary(list.map { ($0.id, rank($0)) }, uniquingKeysWith: { a, _ in a })
+            return list.sorted { a, b in
+                let ra = ranks[a.id] ?? 0, rb = ranks[b.id] ?? 0
+                return ra != rb ? ra < rb : a.bytes > b.bytes
+            }
+        case .place:
+            var cells: [String: String] = [:]
+            var counts: [String: Int] = [:]
+            for item in list {
+                guard let location = item.asset.location else { continue }
+                let cell = BatchMaker.cell(location)
+                cells[item.id] = cell
+                counts[cell, default: 0] += 1
+            }
+            return list.sorted { a, b in
+                switch (cells[a.id], cells[b.id]) {
+                case (nil, nil): return newer(a, b)
+                case (nil, _): return false
+                case (_, nil): return true
+                case let (ca?, cb?):
+                    if ca == cb { return newer(a, b) }
+                    let na = counts[ca] ?? 0, nb = counts[cb] ?? 0
+                    return na != nb ? na > nb : ca < cb
+                }
+            }
+        }
+    }
+
     // MARK: - Protección
 
     func isProtected(_ item: MediaItem) -> Bool { protectedIDs.contains(item.id) }
@@ -347,16 +419,24 @@ final class Library: ObservableObject {
 
     // Lo que se está barriendo ahora, con el filtro de Ocultos aplicado.
     var currentMatching: [MediaItem] {
-        if let batch { return items.filter { !$0.isHidden && batch.ids.contains($0.id) } }
+        if let batch { return items.filter { $0.isHidden == batch.hidden && batch.ids.contains($0.id) } }
         return matching(filter, within: hiddenKind)
     }
     var currentPending: [MediaItem] {
         currentMatching.filter { decisions[$0.id] == nil && !isProtected($0) }
     }
     var currentLabel: String {
-        if let batch { return batch.title }
+        if let batch { return batch.label }
         return filter == .hidden && hiddenKind != .all ? "\(filter.label) · \(hiddenKind.label)" : filter.label
     }
+    /// Lo que toca deslizar, en el orden elegido.
+    var currentDeck: [MediaItem] { sorted(currentPending, browse: false) }
+
+    /// true cuando se está trabajando con lo oculto (el filtro Ocultos o un lote de ocultos).
+    var hiddenScope: Bool { batch?.hidden ?? (filter == .hidden) }
+    /// Lo oculto está pedido pero falta Face ID.
+    var hiddenLocked: Bool { hiddenScope && !hiddenUnlocked }
+
     /// El tipo que de verdad se está barriendo (dentro de Ocultos, el segundo filtro).
     var activeKind: MediaFilter { filter == .hidden ? hiddenKind : filter }
 

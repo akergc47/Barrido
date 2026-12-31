@@ -6,7 +6,7 @@ struct SwipeView: View {
     @State private var summary = false
 
     var body: some View {
-        let deck = library.currentPending
+        let deck = library.currentDeck
         let hiddenMode = library.batch == nil && library.filter == .hidden
         VStack(spacing: 12) {
             HStack {
@@ -14,6 +14,7 @@ struct SwipeView: View {
                 Spacer()
                 counter("\(library.trash.count) por borrar", .drop)
                 counter("\(library.keptCount) guardados", .keep)
+                CurrentSortMenu(size: 36)
                 Button { summary = true } label: {
                     Image(systemName: "chart.bar.fill")
                         .font(.footnote.weight(.heavy))
@@ -27,7 +28,7 @@ struct SwipeView: View {
                 HiddenKindBar()
             }
             FilterOptionsBar()
-            if hiddenMode && !library.hiddenUnlocked {
+            if library.hiddenLocked {
                 LockedHiddenView()
             } else if hiddenMode && !library.loading && library.matching(.hidden).isEmpty {
                 NoHiddenView()
@@ -268,7 +269,7 @@ struct FilterBar: View {
                     .frame(width: 38, height: 38)
                     .background(Color(hex: 0x0F766E), in: RoundedRectangle(cornerRadius: 12))
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(batch.title).font(.subheadline.weight(.heavy)).lineLimit(1)
+                    Text(batch.label).font(.subheadline.weight(.heavy)).lineLimit(1)
                     Text("\(list.count) por revisar · \(Fmt.size(library.bytes(list)))")
                         .font(.caption)
                         .foregroundStyle(.secondary)

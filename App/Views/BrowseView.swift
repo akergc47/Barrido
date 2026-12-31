@@ -8,9 +8,8 @@ struct BrowseView: View {
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: 3)
 
     var body: some View {
-        let list = library.currentMatching
-            .filter { library.decisions[$0.id] != .drop && !library.isLocked($0) }
-            .sorted { $0.bytes > $1.bytes }
+        let list = library.sorted(library.currentMatching
+            .filter { library.decisions[$0.id] != .drop && !library.isLocked($0) }, browse: true)
         let chosen = list.filter { selected.contains($0.id) }
         let hiddenMode = library.batch == nil && library.filter == .hidden
 
@@ -18,6 +17,7 @@ struct BrowseView: View {
             HStack {
                 Text("Explorar").font(.title.weight(.heavy))
                 Spacer()
+                CurrentSortMenu()
                 Button(!list.isEmpty && chosen.count == list.count ? "Quitar selección" : "Seleccionar todo") {
                     selected = chosen.count == list.count ? [] : Set(list.map(\.id))
                 }
@@ -32,7 +32,7 @@ struct BrowseView: View {
             Text("Desliza el dedo de lado para seleccionar varias. Mantén presionado para ver una.")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
-            if hiddenMode && !library.hiddenUnlocked {
+            if library.hiddenLocked {
                 LockedHiddenView()
             } else if hiddenMode && !library.loading && library.matching(.hidden).isEmpty {
                 NoHiddenView()

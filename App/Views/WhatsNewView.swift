@@ -29,6 +29,11 @@ enum WhatsNew {
             WhatsNewItem(symbol: "calendar", title: "Por mes o por lugar", detail: "Barre «Diciembre 2023» o un viaje como un lote listo para deslizar."),
             WhatsNewItem(symbol: "arrow.uturn.backward", title: "Deshacer y revisión final", detail: "Deshaz el último deslizado al instante y repasa todo antes de mandarlo a Eliminados."),
             WhatsNewItem(symbol: "flame.fill", title: "Metas y racha", detail: "Lleva la cuenta de lo liberado, tu racha diaria y un resumen de cada sesión.")
+        ]),
+        WhatsNewRelease(id: 3, items: [
+            WhatsNewItem(symbol: "eye.slash.fill", title: "Herramientas en ocultos", detail: "Videos pesados, ráfagas, Live Photos a foto fija y lotes por mes o lugar ahora también funcionan con tus fotos ocultas."),
+            WhatsNewItem(symbol: "arrow.up.arrow.down", title: "Ordena como quieras", detail: "Más nuevas, más viejas, más pesadas, más ligeras, videos más largos, por tipo o por lugar. Ocultos guarda su propio orden."),
+            WhatsNewItem(symbol: "line.3.horizontal.decrease", title: "Filtrar ocultos", detail: "Toca «Dentro de ocultos» para elegir tipo, orden y herramientas en un solo lugar.")
         ])
     ]
 

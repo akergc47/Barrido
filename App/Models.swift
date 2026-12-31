@@ -146,3 +146,60 @@ enum Sensitivity: Int, CaseIterable, Identifiable {
         }
     }
 }
+
+/// Cómo se ordena lo que se barre y lo que se explora. Ocultos y fototeca tienen su propio orden.
+enum SortOrder: String, CaseIterable, Identifiable {
+    case auto, newest, oldest, largest, smallest, longest, kind, place
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .auto: return "Recomendado"
+        case .newest: return "Más nuevas primero"
+        case .oldest: return "Más viejas primero"
+        case .largest: return "Más pesadas primero"
+        case .smallest: return "Más ligeras primero"
+        case .longest: return "Videos más largos primero"
+        case .kind: return "Por tipo"
+        case .place: return "Por lugar"
+        }
+    }
+
+    var short: String {
+        switch self {
+        case .auto: return "Recomendado"
+        case .newest: return "Nuevas"
+        case .oldest: return "Viejas"
+        case .largest: return "Pesadas"
+        case .smallest: return "Ligeras"
+        case .longest: return "Videos largos"
+        case .kind: return "Tipo"
+        case .place: return "Lugar"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .auto: return "Deslizar: más nuevas. Explorar: más pesadas."
+        case .newest, .oldest: return "Por fecha en que se tomó."
+        case .largest, .smallest: return "Por lo que ocupa."
+        case .longest: return "Los videos más largos van primero, luego lo demás."
+        case .kind: return "Videos, Live Photos, fotos, imágenes y capturas, cada grupo del más pesado al más ligero."
+        case .place: return "Juntas por lugar, del que tiene más al que tiene menos. Lo que no tiene ubicación va al final."
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .auto: return "sparkles"
+        case .newest: return "calendar.badge.clock"
+        case .oldest: return "clock.arrow.circlepath"
+        case .largest: return "arrow.down.circle"
+        case .smallest: return "arrow.up.circle"
+        case .longest: return "timer"
+        case .kind: return "square.grid.3x3.square"
+        case .place: return "mappin.and.ellipse"
+        }
+    }
+}

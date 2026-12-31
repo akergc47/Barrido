@@ -68,6 +68,65 @@ struct ToolRow: View {
     }
 }
 
+/// Elige si la herramienta trabaja con la fototeca o con lo oculto, y en qué orden.
+struct ToolScopeBar: View {
+    @Binding var hidden: Bool
+    var order: Binding<SortOrder>? = nil
+    var options: [SortOrder] = []
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Picker("Dónde", selection: $hidden) {
+                Text("Fototeca").tag(false)
+                Text("Ocultos").tag(true)
+            }
+            .pickerStyle(.segmented)
+            if let order {
+                SortMenu(selection: order, options: options)
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 10)
+    }
+}
+
+/// Botón redondo que abre las formas de ordenar.
+struct SortMenu: View {
+    @EnvironmentObject private var library: Library
+    @Binding var selection: SortOrder
+    var options: [SortOrder] = SortOrder.allCases
+    var size: CGFloat = 44
+
+    var body: some View {
+        Menu {
+            Picker("Ordenar", selection: $selection) {
+                ForEach(options) { option in
+                    Label(option.label, systemImage: option.symbol).tag(option)
+                }
+            }
+        } label: {
+            Image(systemName: "arrow.up.arrow.down")
+                .font(.footnote.weight(.heavy))
+                .foregroundStyle(selection == options.first ? Color.primary : library.accent.color)
+                .frame(width: size, height: size)
+                .background(Color.card, in: Circle())
+        }
+        .accessibilityLabel("Ordenar: \(selection.label)")
+    }
+}
+
+/// El orden de lo que se está barriendo o explorando (fototeca y ocultos guardan el suyo).
+struct CurrentSortMenu: View {
+    @EnvironmentObject private var library: Library
+    var size: CGFloat = 44
+
+    var body: some View {
+        SortMenu(selection: Binding(get: { library.currentSort },
+                                    set: { library.setSort($0, hidden: library.hiddenScope) }),
+                 size: size)
+    }
+}
+
 /// Aviso con el resultado de comprimir o quitar el movimiento.
 func shrinkMessage(_ outcome: Shrinker.Outcome, noun: String) -> String {
     if outcome.cancelled { return "No se cambió nada." }
@@ -85,6 +144,9 @@ func shrinkMessage(_ outcome: Shrinker.Outcome, noun: String) -> String {
 struct HeavyVideosView: View {
     @EnvironmentObject private var library: Library
     @Environment(\.dismiss) private var dismiss
+    var startHidden = false
+    @State private var hidden = false
+    @State private var order = SortOrder.largest
     @StateObject private var shrinker = Shrinker()
     @State private var selected: Set<String> = []
     @State private var quality = VideoQuality.medium
@@ -94,15 +156,19 @@ struct HeavyVideosView: View {
     private let color = Color(hex: 0xC0266F)
 
     var body: some View {
-        let list = library.items
-            .filter { $0.isVideo && !$0.isHidden && library.decisions[$0.id] != .drop }
-            .sorted { $0.bytes > $1.bytes }
+        let locked = hidden && !library.hiddenUnlocked
+        let list = locked ? [] : Library.sort(library.items
+            .filter { $0.isVideo && $0.isHidden == hidden && library.decisions[$0.id] != .drop },
+            by: order, browse: true)
         let chosen = list.filter { selected.contains($0.id) }
 
         VStack(spacing: 0) {
-            ToolHeader(title: "Videos pesados", big: Fmt.size(library.bytes(list)),
-                       detail: "\(list.count) videos, del más pesado al más ligero", color: color) { dismiss() }
-            if shrinker.running {
+            ToolHeader(title: hidden ? "Videos pesados ocultos" : "Videos pesados", big: Fmt.size(library.bytes(list)),
+                       detail: "\(list.count) videos · \(order.label.lowercased())", color: color) { dismiss() }
+            ToolScopeBar(hidden: $hidden, order: $order, options: [.largest, .longest, .newest, .oldest, .place])
+            if locked {
+                LockedHiddenView().padding(.horizontal, 20)
+            } else if shrinker.running {
                 Spacer()
                 ProgressView(shrinker.status, value: shrinker.progress).padding(30)
                 Text("Deja la app abierta mientras termina.")
@@ -126,6 +192,8 @@ struct HeavyVideosView: View {
             }
         }
         .background(Color.screen)
+        .onAppear { if startHidden { hidden = true } }
+        .onChange(of: hidden) { _, _ in selected = [] }
         .fullScreenCover(item: $viewing) { FullScreenView(item: $0) }
         .alert("Videos", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
             Button("OK", role: .cancel) {}
@@ -212,6 +280,9 @@ struct HeavyVideosView: View {
 struct LivePhotosView: View {
     @EnvironmentObject private var library: Library
     @Environment(\.dismiss) private var dismiss
+    var startHidden = false
+    @State private var hidden = false
+    @State private var order = SortOrder.largest
     @StateObject private var shrinker = Shrinker()
     @State private var selected: Set<String> = []
     @State private var viewing: MediaItem?
@@ -222,15 +293,19 @@ struct LivePhotosView: View {
     private let limit = 300
 
     var body: some View {
-        let list = library.items
-            .filter { $0.isLive && !$0.isHidden && library.decisions[$0.id] != .drop }
-            .sorted { $0.bytes > $1.bytes }
+        let locked = hidden && !library.hiddenUnlocked
+        let list = locked ? [] : Library.sort(library.items
+            .filter { $0.isLive && $0.isHidden == hidden && library.decisions[$0.id] != .drop },
+            by: order, browse: true)
         let chosen = list.filter { selected.contains($0.id) }
 
         VStack(spacing: 0) {
-            ToolHeader(title: "Live Photos a foto fija", big: "\(list.count)",
+            ToolHeader(title: hidden ? "Live Photos ocultas a foto fija" : "Live Photos a foto fija", big: "\(list.count)",
                        detail: "Live Photos · \(Fmt.size(library.bytes(list))) en total", color: color) { dismiss() }
-            if shrinker.running {
+            ToolScopeBar(hidden: $hidden, order: $order, options: [.largest, .newest, .oldest, .place])
+            if locked {
+                LockedHiddenView().padding(.horizontal, 20)
+            } else if shrinker.running {
                 Spacer()
                 ProgressView(shrinker.status, value: shrinker.progress).padding(30)
                 Spacer()
@@ -289,6 +364,8 @@ struct LivePhotosView: View {
             }
         }
         .background(Color.screen)
+        .onAppear { if startHidden { hidden = true } }
+        .onChange(of: hidden) { _, _ in selected = [] }
         .fullScreenCover(item: $viewing) { FullScreenView(item: $0) }
         .alert("Live Photos", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
             Button("OK", role: .cancel) {}
@@ -302,10 +379,13 @@ struct LivePhotosView: View {
 
 extension Library {
     /// Ráfagas con al menos dos tomas sin borrar ni resolver.
-    var openBursts: [Burst] {
+    var openBursts: [Burst] { openBurstList(hidden: false) }
+
+    /// Igual, pero de la fototeca o de lo oculto.
+    func openBurstList(hidden: Bool) -> [Burst] {
         bursts.compactMap { burst in
             guard !resolvedGroups.contains("burst:" + burst.id) else { return nil }
-            let left = burst.frames.filter { !$0.isHidden && decisions[$0.id] != .drop }
+            let left = burst.frames.filter { $0.isHidden == hidden && decisions[$0.id] != .drop }
             return left.count > 1 ? Burst(id: burst.id, frames: left) : nil
         }
     }
@@ -328,20 +408,36 @@ extension Library {
 struct BurstsView: View {
     @EnvironmentObject private var library: Library
     @Environment(\.dismiss) private var dismiss
+    var startHidden = false
+    @State private var hidden = false
+    @State private var order = SortOrder.newest
     @State private var picking: Library.Burst?
 
     private let color = Color(hex: 0x1D4ED8)
 
+    private func sortedBursts(_ list: [Library.Burst]) -> [Library.Burst] {
+        func date(_ burst: Library.Burst) -> Date { library.bestFrame(burst).asset.creationDate ?? .distantPast }
+        switch order {
+        case .oldest: return list.sorted { date($0) < date($1) }
+        case .largest: return list.sorted { library.bytes($0.frames) > library.bytes($1.frames) }
+        default: return list.sorted { date($0) > date($1) }
+        }
+    }
+
     var body: some View {
-        let list = library.openBursts
+        let locked = hidden && !library.hiddenUnlocked
+        let list = locked ? [] : sortedBursts(library.openBurstList(hidden: hidden))
         let extra = list.reduce(Int64(0)) { total, burst in
             let best = library.bestFrame(burst).id
             return total + burst.frames.filter { $0.id != best }.reduce(0) { $0 + $1.bytes }
         }
         VStack(spacing: 0) {
-            ToolHeader(title: "Ráfagas", big: Fmt.size(extra),
+            ToolHeader(title: hidden ? "Ráfagas ocultas" : "Ráfagas", big: Fmt.size(extra),
                        detail: "\(list.count) ráfagas · te quedas con la mejor toma", color: color) { dismiss() }
-            if list.isEmpty {
+            ToolScopeBar(hidden: $hidden, order: $order, options: [.newest, .oldest, .largest])
+            if locked {
+                LockedHiddenView().padding(.horizontal, 20)
+            } else if list.isEmpty {
                 ContentUnavailableView("Sin ráfagas", systemImage: "square.stack.3d.down.right",
                                        description: Text("No hay ráfagas por revisar."))
             } else {
@@ -372,6 +468,7 @@ struct BurstsView: View {
             }
         }
         .background(Color.screen)
+        .onAppear { if startHidden { hidden = true } }
         .fullScreenCover(item: $picking) { BurstPickerView(burst: $0) }
     }
 
@@ -484,25 +581,40 @@ struct BurstPickerView: View {
 struct BatchesView: View {
     @EnvironmentObject private var library: Library
     @Environment(\.dismiss) private var dismiss
+    var startHidden = false
+    @State private var hidden = false
+    @State private var order = SortOrder.auto
     @StateObject private var maker = BatchMaker()
     @State private var byPlace = false
 
     private let color = Color(hex: 0x0F766E)
 
+    private func sortedEntries(_ list: [BatchEntry]) -> [BatchEntry] {
+        switch order {
+        case .newest: return list.sorted { $0.batch.date > $1.batch.date }
+        case .oldest: return list.sorted { $0.batch.date < $1.batch.date }
+        case .largest: return list.sorted { $0.bytes > $1.bytes }
+        default: return list
+        }
+    }
+
     var body: some View {
-        let open = library.items.filter { !$0.isHidden && library.decisions[$0.id] == nil && !library.isProtected($0) }
+        let locked = hidden && !library.hiddenUnlocked
+        let open = library.items.filter { $0.isHidden == hidden && library.decisions[$0.id] == nil && !library.isProtected($0) }
         let sizes = Dictionary(open.map { ($0.id, $0.bytes) }, uniquingKeysWith: { a, _ in a })
-        let batches = (byPlace ? maker.places(library.items) : maker.months(library.items))
+        let batches = locked ? [] : sortedEntries((byPlace ? maker.places(library.items, hidden: hidden)
+                                                           : maker.months(library.items, hidden: hidden))
             .map { batch -> BatchEntry in
                 let ids = batch.ids.filter { sizes[$0] != nil }
                 return BatchEntry(batch: batch, count: ids.count, bytes: ids.reduce(Int64(0)) { $0 + (sizes[$1] ?? 0) })
             }
-            .filter { $0.count > 0 }
+            .filter { $0.count > 0 })
 
         VStack(spacing: 0) {
-            ToolHeader(title: "Por mes o por lugar", big: "\(batches.count)",
+            ToolHeader(title: hidden ? "Ocultos por mes o por lugar" : "Por mes o por lugar", big: "\(batches.count)",
                        detail: byPlace ? "lugares con fotos por revisar" : "meses con fotos por revisar",
                        color: color) { dismiss() }
+            ToolScopeBar(hidden: $hidden, order: $order, options: [.auto, .newest, .oldest, .largest])
             Picker("Agrupar", selection: $byPlace) {
                 Text("Por mes").tag(false)
                 Text("Por lugar").tag(true)
@@ -515,15 +627,21 @@ struct BatchesView: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
             }
-            if batches.isEmpty {
+            if locked {
+                LockedHiddenView().padding(.horizontal, 20)
+            } else if batches.isEmpty {
                 ContentUnavailableView(byPlace ? "Sin lugares" : "Sin meses", systemImage: byPlace ? "mappin.slash" : "calendar",
                                        description: Text(byPlace ? "No hay fotos con ubicación por revisar." : "No queda nada por revisar."))
             } else {
                 List(batches) { entry in
                     Button {
-                        library.batch = entry.batch
-                        library.tab = .swipe
+                        let chosen = entry.batch
                         dismiss()
+                        // Se abre ya cerrada esta pantalla, por si se llamó desde Ocultos.
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                            library.batch = chosen
+                            library.tab = .swipe
+                        }
                     } label: {
                         HStack(spacing: 12) {
                             Image(systemName: entry.batch.symbol)
@@ -546,8 +664,11 @@ struct BatchesView: View {
             }
         }
         .background(Color.screen)
-        .task(id: byPlace) {
-            if byPlace { await maker.nameMissing(library.items) }
+        .onAppear { if startHidden { hidden = true } }
+        .task(id: "\(byPlace)-\(hidden)-\(library.hiddenUnlocked)") {
+            if byPlace && (!hidden || library.hiddenUnlocked) {
+                await maker.nameMissing(library.items, hidden: hidden)
+            }
         }
     }
 }

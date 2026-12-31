@@ -9,8 +9,12 @@ struct SweepBatch: Identifiable {
     let title: String
     let ids: Set<String>
     let date: Date
+    /// true: el lote es de fotos ocultas.
+    var hidden = false
 
     var symbol: String { kind == .month ? "calendar" : "mappin.and.ellipse" }
+    /// Nombre para mostrar mientras se barre.
+    var label: String { hidden ? "Ocultos · \(title)" : title }
 }
 
 /// Arma los lotes y pone nombre a los lugares. Los nombres se guardan para no volver a pedirlos.
@@ -29,10 +33,10 @@ final class BatchMaker: ObservableObject {
         return f
     }()
 
-    func months(_ items: [MediaItem]) -> [SweepBatch] {
+    func months(_ items: [MediaItem], hidden: Bool = false) -> [SweepBatch] {
         var groups: [String: (Date, Set<String>)] = [:]
         let calendar = Calendar(identifier: .gregorian)
-        for item in items where !item.isHidden {
+        for item in items where item.isHidden == hidden {
             guard let date = item.asset.creationDate else { continue }
             let parts = calendar.dateComponents([.year, .month], from: date)
             guard let year = parts.year, let month = parts.month else { continue }
@@ -42,8 +46,9 @@ final class BatchMaker: ObservableObject {
         }
         return groups.map { key, value in
             let title = Self.monthTitle.string(from: value.0)
-            return SweepBatch(id: "m-" + key, kind: .month, title: title.prefix(1).uppercased() + title.dropFirst(),
-                              ids: value.1, date: value.0)
+            return SweepBatch(id: (hidden ? "hm-" : "m-") + key, kind: .month,
+                              title: title.prefix(1).uppercased() + title.dropFirst(),
+                              ids: value.1, date: value.0, hidden: hidden)
         }
         .sorted { $0.date > $1.date }
     }
@@ -55,9 +60,9 @@ final class BatchMaker: ObservableObject {
         return "\(lat)_\(lon)"
     }
 
-    func places(_ items: [MediaItem]) -> [SweepBatch] {
+    func places(_ items: [MediaItem], hidden: Bool = false) -> [SweepBatch] {
         var cells: [String: (Date, Set<String>)] = [:]
-        for item in items where !item.isHidden {
+        for item in items where item.isHidden == hidden {
             guard let location = item.asset.location else { continue }
             let key = Self.cell(location)
             let date = item.asset.creationDate ?? .distantPast
@@ -78,16 +83,17 @@ final class BatchMaker: ObservableObject {
         }
         return byName.map { group, value in
             let title = group.components(separatedBy: "#").first ?? group
-            return SweepBatch(id: "p-" + group, kind: .place, title: title, ids: value.1, date: value.0)
+            return SweepBatch(id: (hidden ? "hp-" : "p-") + group, kind: .place, title: title,
+                              ids: value.1, date: value.0, hidden: hidden)
         }
         .sorted { $0.ids.count > $1.ids.count }
     }
 
     /// Pone nombre a los lugares con más fotos. Apple limita las consultas, así que van de una en una.
-    func nameMissing(_ items: [MediaItem]) async {
+    func nameMissing(_ items: [MediaItem], hidden: Bool = false) async {
         guard !naming else { return }
         var counts: [String: (Int, CLLocation)] = [:]
-        for item in items where !item.isHidden {
+        for item in items where item.isHidden == hidden {
             guard let location = item.asset.location else { continue }
             let key = Self.cell(location)
             counts[key] = ((counts[key]?.0 ?? 0) + 1, counts[key]?.1 ?? location)
